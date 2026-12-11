@@ -541,10 +541,11 @@ function scrPlan() {
   const cur = curWeekNo(), W = D.weeks;
   if (!W.length) return `<h1>Full plan</h1><div class="empty">The coach has not sent the week plan yet.</div>`;
   const total = W.length, mxH = Math.max(1, ...W.map(w => isNum(w.target_hours) ? w.target_hours : 0));
-  const ph = D.phases.length ? D.phases : [];
+  const ph = D.phases.length ? D.phases : [], phTot = ph.reduce((a, p) => a + ((p.week_to - p.week_from + 1) || 1), 0) || 1;
   return `<h1>${esc(D.plan?.name || 'Full plan')}</h1>
   <p class="sub">${esc(fd(D.plan?.start_date, { day: 'numeric', month: 'short', year: 'numeric' }))} → ${esc(fd(D.plan?.horizon_end, { day: 'numeric', month: 'short', year: 'numeric' }))}${D.plan?.race ? ` · Race: ${esc(D.plan.race.name || '')} ${esc(fd(D.plan.race.date, { day: 'numeric', month: 'short', year: 'numeric' }))}` : ''}</p>
-  <div class="phases">${ph.map(p => { const n = (p.week_to - p.week_from + 1) || 1; return `<div style="flex:${n};background:${phCol(p.id)}" title="${esc(p.name)}"${ddA('ph:' + p.id)}><b>${esc(p.name)}</b>W${esc(p.week_from)}–${esc(p.week_to)}</div>`; }).join('')}</div>
+  <div class="phases">${ph.map(p => { const n = (p.week_to - p.week_from + 1) || 1, narrow = n / phTot < 0.25; return `<div${narrow ? ' class="nar"' : ''} style="flex:${n};background:${phCol(p.id)}" title="${esc(p.name)}"${ddA('ph:' + p.id)}><b>${esc(narrow ? p.name.slice(0, 3) : p.name)}</b>${narrow ? '' : `W${esc(p.week_from)}–${esc(p.week_to)}`}</div>`; }).join('')}</div>
+  ${ph.some(p => ((p.week_to - p.week_from + 1) || 1) / phTot < 0.25) ? `<p class="sub">${ph.map(p => esc(p.name) + ' W' + esc(p.week_from) + '–' + esc(p.week_to)).join(' · ')}</p>` : ''}
   <div class="bars" aria-label="Target hours per week">${W.map(w => `<i class="${w.recovery_week ? 'rc' : ''}${w.week === cur ? ' cur' : ''}" style="height:${(isNum(w.target_hours) ? w.target_hours : 0) / mxH * 100}%;background:${phCol(w.phase)}" title="Week ${w.week}: ${isNum(w.target_hours) ? hh(w.target_hours) : 'no target'}"${ddA('wk:' + w.week)}></i>`).join('')}</div>
   <div class="lg"><span>Bar height = target hours</span><span>Striped = recovery week</span><span>Outlined = this week</span></div>
   ${ph.map(p => `<h2>${esc(p.name)} <span class="sub">${esc(fd(p.start, { day: 'numeric', month: 'short' }))} – ${esc(fd(p.end, { day: 'numeric', month: 'short' }))}</span></h2>
@@ -1082,7 +1083,7 @@ function scrTrends() {
   charts.push(['cRunEf', (W, H) => lineSvg(W, H, wx, effSer(ef, 'var(--run)', 'm/beat', f2), { fmt: f2, ...wo })]);
   charts.push(['cGradeB', (W, H) => lineSvg(W, H, wx, [{ l: 'Boulder', f: v => gradeTxt(v, true), vals: gB, color: 'var(--climb)', dots: true, w: 2.5, end: 'dot' }], { fmt: v => Math.abs(v - Math.round(v)) < .01 ? gradeTxt(v, true) : '', ...wo })]);
   charts.push(['cGradeR', (W, H) => lineSvg(W, H, wx, [{ l: 'Route', f: v => gradeTxt(v, false), vals: gR, color: 'var(--yellow)', dots: true, w: 2.5, end: 'dot' }], { fmt: v => Math.abs(v - Math.round(v)) < .01 ? gradeTxt(v, false) : '', ...wo })]);
-  charts.push(['cSends', (W, H) => lineSvg(W, H, wx, [{ l: 'Sent', f: v => `${Math.round(v)} climbs`, vals: snd, color: 'var(--climb)', bars: true, lab: true }], { zero: true, fmt: v => String(Math.round(v)), ...wo })]);
+  charts.push(['cSends', (W, H) => lineSvg(W, H, wx, [{ l: 'Sent', f: v => String(Math.round(v)), vals: snd, color: 'var(--climb)', bars: true, lab: true }], { zero: true, fmt: v => String(Math.round(v)), ...wo })]);
 
   // 3. consistency: weekly % of planned minutes done; easy-session HR against the caps
   const adh = wks.map(w => { if (w.pre) return null; const ss = sesIn(w.start, w.end), p = ss.reduce((x, s) => x + (isNum(s.planned_min) && (s.date < t || (s.date === t && s.status !== "planned")) ? s.planned_min : 0), 0); return p ? Math.min(150, ss.reduce((x, s) => x + doneMin(s), 0) / p * 100) : null; });
