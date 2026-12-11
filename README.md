@@ -8,6 +8,8 @@ cd docs && python3 -m http.server 8000
 ```
 Open http://localhost:8000. Signed out, the app shows sample data. Use **Sign in** with the email and password of your Supabase user to see your own training.
 
+Forgot the password? Use **Forgot password?** on the sign-in form. The emailed link opens the site on a "Set a new password" screen. In Supabase, Auth → URL Configuration must list the site URL (`https://k4vwm25nw7-code.github.io/coach/`) as a redirect URL.
+
 Tests: `node --test` (checks the validation rules and the key comparison).
 
 ## Setup
