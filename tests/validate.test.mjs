@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { validate, sameKey, keyOk, bearerKey } from '../supabase/functions/coach-api/validate.js';
+import { validate, validateDelete, sameKey, keyOk, bearerKey, MAX_DELETE } from '../supabase/functions/coach-api/validate.js';
 
 const example = () => JSON.parse(readFileSync(new URL('../DATA_EXAMPLE.json', import.meta.url), 'utf8'));
 const has = (errs, text) => assert.ok(errs.some(e => e.includes(text)), `expected "${text}" in ${JSON.stringify(errs)}`);
@@ -57,6 +57,71 @@ test('numbers must be numbers or null', () => {
 test('arrays must be arrays, and items must be small', () => {
   has(validate({ sessions: {} }, 'merge'), 'sessions: must be an array');
   has(validate({ daily: [{ date: '2027-01-01', note: 'x'.repeat(46000) }] }, 'merge'), 'larger than');
+});
+
+test('the example has the goal fields, and they pass', () => {
+  const d = example();
+  assert.ok(Array.isArray(d.plan.goals) && d.plan.nutrition && d.hangboard && d.climbing && d.calisthenics);
+  assert.ok(d.daily.some(x => typeof x.weight_kg === 'number'));
+  assert.equal(d.plan.race, null);
+});
+
+test('goal fields fail when they have the wrong type', () => {
+  const d = example();
+  d.daily[0].weight_kg = '80';
+  d.hangboard.sessions[0].finger_pain = 'yes';
+  d.hangboard.sessions[1].finger_pain = 11;
+  d.hangboard.sessions[0].added_kg = '5';
+  d.hangboard.starts = '2027-02-30';
+  d.sessions[0].actual.rpe = 12;
+  d.sessions[0].actual.z2_min = -5;
+  d.weeks[0].slot_minutes.climb_a = 'long';
+  d.plan.goals = { goal: 'x' };
+  d.plan.nutrition.bulk_from = '2027-02-30';
+  d.calisthenics.paused_until = 'soon';
+  d.climbing.projects = ['V7 roof'];
+  d.tests.push({ week: 3, value: 5 });
+  d.tests[0].value = '12';
+  const e = validate(d, 'full');
+  for (const k of ['daily[0].weight_kg', 'hangboard.sessions[0].finger_pain', 'hangboard.sessions[1].finger_pain', 'hangboard.sessions[0].added_kg',
+    'hangboard.starts', 'sessions[0].actual.rpe', 'sessions[0].actual.z2_min', 'weeks[0].slot_minutes', 'plan.goals', 'plan.nutrition.bulk_from',
+    'calisthenics.paused_until', 'climbing.projects[0]', `tests[${d.tests.length - 1}].test`, 'tests[0].value']) has(e, k);
+});
+
+test('goal fields may be null or missing', () => {
+  const d = example();
+  d.daily[0].weight_kg = null; d.hangboard.sessions[0].finger_pain = null; d.tests[0].value = null;
+  d.weeks[0].slot_minutes.climb_a = null; d.plan.nutrition.bulk_from = null;
+  assert.deepEqual(validate(d, 'full'), []);
+  delete d.hangboard; delete d.climbing; delete d.calisthenics; delete d.plan.goals; delete d.plan.nutrition;
+  assert.deepEqual(validate(d, 'full'), []);
+  has(validate({ ...example(), hangboard: [] }, 'full'), 'hangboard: object');
+});
+
+test('validateDelete accepts good requests', () => {
+  assert.deepEqual(validateDelete({ action: 'delete', daily: ['2027-01-04'] }), []);
+  assert.deepEqual(validateDelete({ action: 'delete', sessions: [{ date: '2027-01-04', start: '18:30', sport: 'climb' }] }), []);
+  assert.deepEqual(validateDelete({ action: 'delete', key: 'k', daily: [], sessions: [{ date: '2027-01-04' }, { date: '2027-01-05', start: '', sport: '' }] }), []);
+  assert.deepEqual(validateDelete({ action: 'delete', daily: Array(MAX_DELETE).fill('2027-01-04') }), []);
+});
+
+test('validateDelete rejects bad requests', () => {
+  has(validateDelete({ action: 'delete' }), 'Nothing to delete');
+  has(validateDelete({ action: 'delete', daily: [], sessions: [] }), 'Nothing to delete');
+  has(validateDelete({ action: 'delete', daily: ['2027-01-04'], mode: 'full' }), 'mode: not allowed');
+  has(validateDelete({ action: 'delete', daily: ['2027-01-04'], data: {} }), 'data: not allowed');
+  has(validateDelete({ action: 'delete', sessions: [{ date: '2027-01-04', title: 'x' }] }), 'sessions[0].title: not allowed');
+  has(validateDelete({ action: 'delete', daily: ['2027-02-30'] }), 'daily[0]');
+  has(validateDelete({ action: 'delete', daily: ['04-01-2027'] }), 'daily[0]');
+  has(validateDelete({ action: 'delete', sessions: [{ date: '2027-02-29' }] }), 'sessions[0].date');
+  has(validateDelete({ action: 'delete', daily: Array(MAX_DELETE + 1).fill('2027-01-04') }), `at most ${MAX_DELETE}`);
+  has(validateDelete({ action: 'delete', sessions: Array(MAX_DELETE + 1).fill({ date: '2027-01-04' }) }), `at most ${MAX_DELETE}`);
+  has(validateDelete({ action: 'delete', sessions: [{ date: '2027-01-04', sport: 'swim' }] }), 'sessions[0].sport');
+  has(validateDelete({ action: 'delete', sessions: [{ date: '2027-01-04', start: 1830 }] }), 'sessions[0].start');
+  has(validateDelete({ action: 'delete', sessions: ['2027-01-04'] }), 'sessions[0]: not an object');
+  has(validateDelete({ action: 'delete', daily: '2027-01-04' }), 'daily: must be an array');
+  assert.equal(validateDelete(null).length, 1);
+  assert.equal(validateDelete([]).length, 1);
 });
 
 test('sameKey is exact and never accepts empty', () => {

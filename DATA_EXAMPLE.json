@@ -1,302 +1,198 @@
 {
-  "updated": "2027-01-04T07:30:00+02:00",
+  "updated": "2027-01-06T07:30:00+02:00",
   "plan": {
     "name": "Coach",
     "start_date": "2027-01-03",
-    "horizon_end": "2027-06-26",
-    "race": {
-      "name": "Marathon",
-      "date": "2027-06-25",
-      "distance_km": 42.195,
-      "goal_min": 225
+    "horizon_end": "2027-03-27",
+    "race": null,
+    "goals": [
+      { "goal": "Gain 4 kg of lean mass", "priority": 1, "height_cm": 180, "weight_kg": 76 },
+      { "goal": "Send V7 on the board", "priority": 2 },
+      { "goal": "Easy runs with HR under 150", "priority": 3 }
+    ],
+    "nutrition": {
+      "note": "Small surplus on training days, protein at every meal.",
+      "bulk_from": "2027-01-17",
+      "kcal_target": 2900,
+      "protein_target_g": 150,
+      "bulk_rate_kg_per_month": [1, 1.5],
+      "start_weight_kg": 72.0
     }
   },
   "current": {
     "week": 1,
     "week_start": "2027-01-03",
-    "phase": "base",
+    "phase": "maintenance",
     "recovery_week": false
   },
   "phases": [
-    {
-      "id": "base",
-      "name": "Base",
-      "week_from": 1,
-      "week_to": 10,
-      "start": "2027-01-03",
-      "end": "2027-03-13"
-    },
-    {
-      "id": "build",
-      "name": "Build",
-      "week_from": 11,
-      "week_to": 22,
-      "start": "2027-03-14",
-      "end": "2027-06-05"
-    }
+    { "id": "maintenance", "name": "Maintenance", "week_from": 1, "week_to": 2, "start": "2027-01-03", "end": "2027-01-16" },
+    { "id": "bulk", "name": "Mass gain", "week_from": 3, "week_to": 11, "start": "2027-01-17", "end": "2027-03-20" },
+    { "id": "deload", "name": "Deload", "week_from": 12, "week_to": 12, "start": "2027-03-21", "end": "2027-03-27" }
   ],
   "weeks": [
     {
       "week": 1,
       "start": "2027-01-03",
       "end": "2027-01-09",
-      "phase": "base",
+      "phase": "maintenance",
       "recovery_week": false,
-      "target_hours": 6.0,
-      "slot_minutes": {
-        "long_run": 75,
-        "easy_run": 45,
-        "quality_run": 50,
-        "climb1": 75,
-        "climb2": 75,
-        "strength_each": 30,
-        "mobility": 20
-      }
+      "target_hours": null,
+      "slot_minutes": { "climb_a": 90, "climb_b": 90, "climb_c": 75, "easy_run": 40, "zone2_run": 60, "mobility": 20 }
     }
   ],
   "zones": {
     "run": {
-      "lthr_bpm": null,
       "hr_max_bpm": 190,
-      "easy_cap_bpm": 150,
-      "hr_zones_bpm": {
-        "z1": [
-          100,
-          120
-        ],
-        "z2": [
-          121,
-          140
-        ],
-        "z3": [
-          141,
-          158
-        ],
-        "z4": [
-          159,
-          175
-        ],
-        "z5": [
-          176,
-          190
-        ]
-      },
-      "pace_zones": {
-        "z2": "5:30-6:10 /km",
-        "z4": "4:45-5:00 /km"
-      },
-      "hr_zones_status": "estimate from watch zones until the LTHR test"
+      "easy_hr_range_bpm": [145, 150],
+      "hr_zones_bpm": { "z1": [100, 120], "z2": [121, 150], "z3": [151, 163], "z4": [164, 176], "z5": [177, 190] },
+      "hr_zones_status": "estimate from watch zones"
     }
   },
   "tests": [
-    {
-      "test": "LTHR",
-      "week": 2,
-      "done": null,
-      "result": null
-    },
-    {
-      "test": "10K",
-      "week": 8,
-      "done": null,
-      "result": null
-    }
+    { "test": "Max hang 20 mm", "week": 1, "date": "2027-01-05", "value": 12, "unit": "kg added", "sport": "climb" }
   ],
+  "hangboard": {
+    "edge": "20 mm",
+    "board": "Beastmaker 1000",
+    "protocol": "7 s on, 3 s off, 6 reps, 3 sets",
+    "starts": "2027-01-05",
+    "rule": "Any finger pain: stop and tell the coach.",
+    "sessions": [
+      { "date": "2027-01-05", "added_kg": 5, "hang_sec": 7, "reps": 6, "sets": 3, "finger_pain": 0 },
+      { "date": "2027-01-07", "added_kg": 6, "hang_sec": 7, "reps": 6, "sets": 3, "finger_pain": 0, "note": "Felt strong" }
+    ]
+  },
+  "climbing": {
+    "goal_grade": "V7",
+    "projects": [
+      { "name": "Blue roof", "grade": "V6", "status": "sent", "sessions": 4, "sent_date": "2027-01-04" },
+      { "name": "Pink crimps", "grade": "V7", "status": "project", "sessions": 2, "note": "Crux is the left crimp" }
+    ]
+  },
+  "calisthenics": {
+    "status": "paused",
+    "paused_until": "2027-01-20",
+    "reentry_until": "2027-02-03",
+    "exercises": [
+      { "name": "Pull-ups", "unit": "reps", "log": [{ "date": "2026-12-20", "value": 12 }] }
+    ]
+  },
   "baselines": {
     "rhr_28d": 52.0,
     "hrv_baseline": null,
     "sleep_hours_7d": 7.1
   },
   "coach_log": [
-    {
-      "date": "2027-01-03",
-      "change": "Plan created: 25 weeks to the marathon, 3 runs and 2 climbing sessions a week, strength after climbing."
-    }
+    { "date": "2027-01-03", "change": "Plan created: two weeks of maintenance, then a slow mass gain with three climbing sessions a week." }
   ],
   "sessions": [
     {
-      "date": "2027-01-03",
+      "date": "2027-01-04",
       "start": "18:30",
-      "end": "19:45",
+      "end": "20:00",
       "sport": "climb",
-      "title": "Bouldering",
+      "slot": "climb_a",
+      "title": "Climb A: limit bouldering",
       "status": "done",
-      "planned_min": 75,
-      "description": "Warm-up on easy problems, 40 min limit bouldering, then the strength block.",
+      "planned_min": 90,
+      "description": "Warm-up on easy problems, 45 min limit bouldering, then the strength block.",
       "workout": {
-        "goal": "Power on limit problems, then antagonist strength",
-        "targets": {
-          "rpe": "8"
-        },
+        "goal": "Power on limit problems",
+        "targets": { "rpe": "8" },
         "steps": [
-          {
-            "kind": "warmup",
-            "min": 15,
-            "grade": "V0-V2",
-            "text": "Easy problems"
-          },
-          {
-            "kind": "project",
-            "min": 40,
-            "grade": "V4-V5",
-            "text": "Limit problems, full rest between tries",
-            "rest": "3 min"
-          },
-          {
-            "kind": "strength",
-            "text": "Push-ups",
-            "sets": 3,
-            "reps_each": "10"
-          },
-          {
-            "kind": "strength",
-            "text": "Reverse wrist curls (band)",
-            "sets": 2,
-            "reps_each": "15"
-          },
-          {
-            "kind": "strength",
-            "text": "Hanging knee raises",
-            "sets": 3,
-            "reps_each": "8"
-          }
+          { "kind": "warmup", "min": 15, "grade": "V0-V2", "text": "Easy problems" },
+          { "kind": "project", "min": 45, "grade": "V5-V6", "text": "Limit problems, full rest between tries", "rest": "3 min" },
+          { "kind": "strength", "text": "Push-ups", "sets": 3, "reps_each": "10" }
         ]
       },
       "actual": {
-        "min": 78,
+        "min": 88,
         "avg_hr": 127,
         "max_hr": 171,
         "load": 58,
+        "rpe": 8,
         "climbs": [
-          {
-            "grade": "V2",
-            "type": "boulder",
-            "result": "flash",
-            "sec": 40,
-            "max_hr": 141,
-            "attempts": 1
-          },
-          {
-            "grade": "V4",
-            "type": "boulder",
-            "result": "send",
-            "sec": 65,
-            "max_hr": 162,
-            "attempts": 3
-          },
-          {
-            "grade": "V5",
-            "type": "boulder",
-            "result": "attempt",
-            "sec": 70,
-            "max_hr": 171,
-            "attempts": 4,
-            "falls": 4,
-            "note": "Crux at the heel hook"
-          }
+          { "grade": "V3", "type": "boulder", "result": "flash", "sec": 40, "max_hr": 141, "attempts": 1 },
+          { "grade": "V6", "type": "boulder", "result": "send", "sec": 65, "max_hr": 165, "attempts": 4 },
+          { "grade": "V7", "type": "boulder", "result": "attempt", "sec": 70, "max_hr": 171, "attempts": 3, "falls": 3, "note": "Crux is the left crimp" }
         ]
       },
-      "rpe": 8,
       "review": {
         "verdict": "on_target",
         "score": 8,
-        "headline": "Sent the V4, close on the V5",
-        "summary": "Good power on limit problems with full rest. The strength block was done.",
-        "went_well": [
-          "Patient rests"
-        ],
-        "next_time": [
-          "Try the V5 crux in isolation first"
-        ]
+        "headline": "Blue roof sent",
+        "summary": "Good power with full rests. The V7 crux is close.",
+        "went_well": ["Patient rests"],
+        "next_time": ["Work the V7 crux in isolation first"]
       }
     },
     {
       "date": "2027-01-05",
       "start": "07:00",
-      "end": "07:45",
+      "end": "08:00",
       "sport": "run",
-      "title": "Easy run 45",
+      "slot": "zone2_run",
+      "title": "Zone 2 run",
+      "status": "done",
+      "planned_min": 60,
+      "description": "Easy run, HR 145-150 at most.",
+      "actual": { "min": 58, "avg_hr": 146, "z2_min": 52, "load": 70 }
+    },
+    {
+      "date": "2027-01-07",
+      "start": "07:00",
+      "end": "07:40",
+      "sport": "run",
+      "slot": "easy_run",
+      "title": "Easy run",
       "status": "planned",
-      "planned_min": 45,
-      "description": "Easy run with 4 strides at the end.",
+      "planned_min": 40,
+      "description": "Easy run, HR under 150.",
       "workout": {
         "goal": "Aerobic base",
-        "targets": {
-          "distance_km": 7.5
-        },
-        "steps": [
-          {
-            "kind": "work",
-            "min": 41,
-            "zone": "Z2",
-            "hr_bpm": [
-              121,
-              150
-            ],
-            "pace": "5:30-6:10 /km",
-            "text": "Easy"
-          },
-          {
-            "kind": "work",
-            "reps": 4,
-            "sec": 20,
-            "rest_sec": 60,
-            "rest": "60 s walk",
-            "text": "Strides"
-          }
-        ]
+        "steps": [{ "kind": "work", "min": 40, "zone": "Z2", "hr_bpm": [121, 150], "text": "Easy" }]
       },
       "actual": null
     }
   ],
   "daily": [
     {
-      "date": "2027-01-04",
-      "sleep_score": 81,
-      "sleep_hours": 7.4,
-      "bedtime": "23:20",
-      "wake_time": "06:45",
-      "rhr_bpm": 51,
-      "hrv_overnight_ms": 52,
+      "date": "2027-01-05",
+      "weight_kg": 72.1,
+      "sleep_score": 78,
+      "sleep_hours": 7.2,
+      "rhr_bpm": 52,
+      "hrv_overnight_ms": 50,
       "hrv_7d_ms": 50,
-      "hrv_status": "Balanced",
-      "training_readiness": 68,
-      "body_battery_charged": 62,
-      "training_status": "Productive",
+      "training_readiness": 64,
+      "body_battery_charged": 60,
       "readiness_flag": "green",
-      "note": "Green morning: all markers at baseline. Session as planned.",
       "nutrition": {
-        "kcal_in": 2550,
-        "kcal_out": 2600,
-        "kcal_active": 650,
-        "kcal_bmr": 1950,
-        "balance_kcal": -50,
-        "status": "balanced",
-        "protein_g": 140,
-        "carbs_g": 300,
-        "fat_g": 80,
-        "targets": {
-          "balance_kcal": 0,
-          "protein_g": 150,
-          "carbs_g": 330,
-          "fat_g": 80
-        },
+        "kcal_in": 2650,
+        "kcal_out": 2700,
+        "protein_g": 142,
+        "carbs_g": 310,
+        "fat_g": 82,
+        "targets": { "kcal_in": 2700, "protein_g": 150 },
         "meals": [
-          {
-            "name": "Breakfast",
-            "time": "08:00",
-            "items": [
-              "oats",
-              "yogurt",
-              "banana"
-            ],
-            "kcal": 520,
-            "protein_g": 25
-          }
+          { "name": "Breakfast", "time": "08:00", "items": "Oats, yogurt, banana", "kcal": 560, "protein_g": 30, "source": "photo" }
         ],
-        "estimated": true,
-        "note": "Balanced day. Add a protein snack after training."
+        "estimated": true
       }
+    },
+    {
+      "date": "2027-01-06",
+      "weight_kg": 72.3,
+      "sleep_score": 81,
+      "sleep_hours": 7.5,
+      "rhr_bpm": 51,
+      "hrv_overnight_ms": 53,
+      "hrv_7d_ms": 51,
+      "training_readiness": 70,
+      "body_battery_charged": 66,
+      "readiness_flag": "green",
+      "note": "Good recovery. Climb B as planned."
     }
   ]
 }
