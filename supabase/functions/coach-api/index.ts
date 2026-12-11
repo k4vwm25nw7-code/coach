@@ -1,8 +1,8 @@
 // Coach API: the one endpoint the AI coach reads and writes through. See BOT_API.md.
-// POST { action: "ping" | "read" | "write", mode, data } with "Authorization: Bearer <key>".
+// POST { action: "ping" | "read" | "write" | "delete", ... } with "Authorization: Bearer <key>".
 // Secrets (function secrets): COACH_WRITE_KEY and/or SYNC_WRITE_KEY, COACH_USER_ID.
 // SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are provided by Supabase. They never leave this function.
-import { bearerKey, keyOk, MAX_BODY, validate } from './validate.js';
+import { bearerKey, keyOk, MAX_BODY, validate, validateDelete } from './validate.js';
 
 const CORS = {
   'Access-Control-Allow-Origin': '*', // no cookies are involved; every call needs the key
@@ -56,7 +56,7 @@ Deno.serve(async (req) => {
   if (!body || typeof body !== 'object' || Array.isArray(body)) return fail('bad_json', ['Body must be a JSON object.']);
 
   if (body.action === 'ping') return send({ ok: true, service: 'coach', time: new Date().toISOString() } as never);
-  if (body.action !== 'read' && body.action !== 'write') return fail('bad_action', ['action must be "read", "write" or "ping".']);
+  if (!['read', 'write', 'delete'].includes(body.action)) return fail('bad_action', ['action must be "read", "write", "delete" or "ping".']);
 
   const keys = [Deno.env.get('COACH_WRITE_KEY'), Deno.env.get('SYNC_WRITE_KEY')];
   if (!keyOk(bearerKey(req.headers.get('authorization')) || body.key, keys)) return fail('unauthorized', ['Wrong or missing key.']);
@@ -69,6 +69,12 @@ Deno.serve(async (req) => {
       const r = await rpc('coach_read', { p_user: user });
       return r.data ? send({ ok: true, data: r.data, updates: r.updates } as never)
                     : send({ ok: true, empty: true, data: null, updates: [] } as never);
+    }
+
+    if (body.action === 'delete') {
+      const errs = validateDelete(body);
+      if (errs.length) return fail('invalid', errs.slice(0, 40));
+      return send(await rpc('coach_delete', { p_user: user, p_daily: body.daily ?? [], p_sessions: body.sessions ?? [] }));
     }
 
     const mode = body.mode || 'full';

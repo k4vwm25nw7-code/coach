@@ -34,6 +34,19 @@ Content-Type: application/json
 - `sessions` are upserted by `date + start + sport`, `daily` by `date`, and `tests` by `test + week`. A test with no `week` counts as having an empty week, so it merges with `week: ""`.
 - Nothing is removed. All fields are optional.
 
+## Delete (stray rows)
+
+```json
+{ "action": "delete", "daily": ["2027-01-04"], "sessions": [{ "date": "2027-01-04", "start": "18:30", "sport": "climb" }] }
+```
+
+- Removes `daily` items by `date` and sessions by `date + start + sport`, exactly the keys they were stored with. A missing `start` or `sport` means `""`.
+- Allowed top-level keys: `action`, `daily`, `sessions` (and the legacy `key`). Session items may only have `date`, `start` and `sport`.
+- At most 100 items per array, and at least one item in total. Dates must be real calendar days.
+- Deleting a row that does not exist is not an error; it counts as 0.
+- Answer: `{ "ok": true, "mode": "delete", "deleted": { "daily": 1, "sessions": 1 }, "sessions": <total stored>, "daily": <total stored> }`.
+- Meta (`plan`, `hangboard`, `tests`…) is not touched. To remove something there, send a `full` write without it.
+
 ## Read and ping
 
 - `{ "action": "read" }` (with the Bearer key) → `{ "ok": true, "data": {...all data...}, "updates": [last 10 writes] }`
@@ -43,19 +56,19 @@ Content-Type: application/json
 
 The HTTP status says how it went, and the body always has `ok`.
 
-- **Success (200):** `{ "ok": true, "mode": "full", "updated": "...", "sessions": <total stored>, "daily": <total stored>, "received": { "sessions": n, "daily": n } }`
+- **Success (200):** `{ "ok": true, "mode": "full", "updated": "...", "sessions": <total stored>, "daily": <total stored>, "received": { "sessions": n, "daily": n } }`. A delete answers as shown in "Delete".
 - **Error:** `{ "ok": false, "error": "<code>", "details": ["reason", ...] }`
 
 | status | error | meaning |
 |---|---|---|
 | 401 | `unauthorized` | wrong or missing key |
-| 400 | `invalid` | schema problem; `details` lists up to 40. Nothing was written |
-| 400 | `bad_json`, `bad_action`, `bad_mode` | malformed request |
+| 400 | `invalid` | schema problem (or a bad delete request); `details` lists up to 40. Nothing was written |
+| 400 | `bad_json`, `bad_action`, `bad_mode` | malformed request; `action` must be `read`, `write`, `delete` or `ping` |
 | 405 | `bad_method` | not a POST |
 | 413 | `too_large` | body over 5 MB |
 | 500 | `server_error` | unexpected failure; retry once, then tell the athlete |
 
-A failed write changes nothing. Writes for the same athlete wait for each other, so there is no "busy" error.
+A failed write or delete changes nothing. Writes and deletes for the same athlete wait for each other, so there is no "busy" error.
 
 ## Validation
 
@@ -64,20 +77,52 @@ A failed write changes nothing. Writes for the same athlete wait for each other,
 - **`sport`:** `run|climb|strength|mobility`.
 - **`status`:** `planned|done|skipped|moved`.
 - **`readiness_flag`:** `green|yellow|red` or null.
-- **Numeric fields** must be numbers or null.
+- **Numeric fields** must be numbers or null. This includes `daily[].weight_kg`, `tests[].value`, every value in `weeks[].slot_minutes`, and the hangboard `added_kg`, `hang_sec`, `reps` and `sets`.
+- **Ranges:** `actual.rpe` and hangboard `finger_pain` are 0–10; `actual.z2_min` is zero or more. Each may be null.
+- **Shapes:** `plan.goals` and `climbing.projects` are arrays (projects are objects); `hangboard`, `climbing` and `calisthenics` are objects; every `tests[]` item has a non-empty `test` name.
+- **Dates:** `plan.nutrition.bulk_from`, `hangboard.starts`, `hangboard.sessions[].date` (required), and `calisthenics.paused_until` / `reentry_until` are real `YYYY-MM-DD` days.
 - **Never invent values:** unknown means `null`.
 
-## The plan and the race: `plan`
+## The plan, goals and an optional race: `plan`
 
 ```json
-"plan": { "name": "Coach", "start_date": "2027-01-03", "horizon_end": "2027-06-26",
-          "race": { "name": "Tel Aviv Marathon", "date": "2027-02-26", "distance_km": 42.195, "goal_min": 225 } }
+"plan": { "name": "Coach", "start_date": "2027-01-03", "horizon_end": "2027-03-27", "race": null,
+          "goals": [ { "goal": "Gain 4 kg of lean mass", "priority": 1, "height_cm": 180, "weight_kg": 76 } ],
+          "nutrition": { "note": "Small surplus on training days.", "bulk_from": "2027-01-17", "kcal_target": 2900,
+                         "protein_target_g": 150, "bulk_rate_kg_per_month": [1, 1.5], "start_weight_kg": 72.0 } }
 ```
 
-- `race` is optional. With a `date`, the header counts down the days.
-- `distance_km` sets the race the prediction is for. Without it, the app assumes a marathon (42.195). Use 21.1 for a half.
-- `goal_min` is the goal time in minutes, e.g. 225 = 3:45. The Progress tab compares the prediction with it.
-- The athlete may change the goal later. Update `race` and log it in `coach_log`.
+- `goals`: `{goal, priority, height_cm?, weight_kg?}`. The Plan tab lists them by `priority` (1 first); tapping the name in the header shows them too.
+- `nutrition`: the plan the Today and Nutrition tabs measure against.
+  - `bulk_from`: the day the mass gain starts. The header counts down to it ("23 days to mass gain"), then shows "Mass gain · week N".
+  - `kcal_target`, `protein_target_g`: daily targets, used when a day has no `nutrition.targets`.
+  - `bulk_rate_kg_per_month`: `[low, high]`. The weight chart's target band is flat before `bulk_from` and rises at this rate after it.
+  - `start_weight_kg` (optional) anchors the band. Without it, the band starts at the 7-day average weight on the last day before `bulk_from`.
+- `race` is optional; send `null` when there is none. Only when it is set does the app show the race countdown, the predicted time and the longest-run cards.
+  - `{ "name": "...", "date": "YYYY-MM-DD", "distance_km": 21.1, "goal_min": 105 }`. Without `distance_km` the prediction assumes 42.195 km.
+- When the athlete changes a goal, update `plan` and log it in `coach_log`.
+
+## Goals, body and climbing
+
+All optional. A missing field hides its section, or shows `—`.
+
+- **`daily[].weight_kg`:** the morning weight. Today and Nutrition show it with a 7-day average, the rate in kg/week, and the target band.
+- **`sessions[].slot`:** the matching `weeks[].slot_minutes` key, e.g. `climb_a`. The week view groups sessions by slot ("Climb A: 1 / 1"). Sessions without a slot group by sport.
+- **`weeks[]`:** `slot_minutes` may use any keys (`climb_a`, `easy_run`, `zone2_run`…), minutes as a number or null. `target_hours` may be null; then the Plan bars use the sum of `slot_minutes`. A week with `recovery_week: true`, or in a phase whose id contains `deload`, gets a "Deload" tag.
+- **`sessions[].actual.rpe`** (0–10): session effort. For climbing, RPE × minutes is the weekly climbing load.
+- **`sessions[].actual.z2_min`:** minutes in zone 2 on a run. Without it, the app counts laps whose average HR is in `zones.run.hr_zones_bpm.z2`, else the whole run when its average HR is at or under the easy ceiling.
+- **`zones.run.easy_hr_range_bpm`:** `[145, 150]`. The upper value is the easy ceiling on the running card; without it, `easy_cap_bpm` is used. The running card shows zone-2 minutes, average HR and the number of runs, never distance or pace.
+- **`hangboard`** (meta):
+  ```json
+  "hangboard": { "edge": "20 mm", "board": "Beastmaker 1000", "protocol": "7 s on, 3 s off, 6 reps, 3 sets",
+                 "starts": "2027-01-05", "rule": "Any finger pain: stop and tell the coach.",
+                 "sessions": [ { "date": "2027-01-05", "added_kg": 5, "hang_sec": 7, "reps": 6, "sets": 3, "finger_pain": 0, "note": "" } ] }
+  ```
+  `finger_pain` above 0 is a red flag: the row turns red, and Today shows a red alert while the latest session has pain.
+- **`climbing`** (meta): `{ "goal_grade": "V7", "projects": [ { "name", "grade", "status": "project" | "sent", "sessions", "sent_date", "note" } ] }`. Progress shows the projects against the goal grade.
+- **`calisthenics`** (meta): `{ "status"?: "paused" | "gradual" | "active", "paused_until", "reentry_until", "exercises": [ { "name", "unit", "log": [ { "date", "value" } ] } ] }`. Without `status`, the chip reads paused before `paused_until`, gradual before `reentry_until`, then active.
+- **`tests[]`:** `{ "test": "Max hang 20 mm", "week"?, "date"?, "value"?, "unit"?, "result"?, "sport"?, "done"? }`. The app shows `value unit` (else `result`) and draws a chart once a test has two numeric values. Merge mode matches tests on `test + week`, so repeated tests need a `week`.
+- **`plan`, `hangboard`, `climbing` and `calisthenics` are meta:** merge mode does not update them. Change them with a `full` write (read first, then send everything).
 
 ## Planned workouts: the `workout` field (required for planned sessions)
 
@@ -225,8 +270,8 @@ the athlete sends you what he ate at the end of the day. Estimate it, compare it
   "balance_kcal": -420,     // kcal_in - kcal_out; negative = deficit (the app computes it if missing)
   "status": "deficit",      // deficit | balanced | surplus (within ±150 kcal = balanced)
   "protein_g": 135, "carbs_g": 310, "fat_g": 78,
-  "targets": { "balance_kcal": -300, "protein_g": 150, "carbs_g": 330, "fat_g": 80 },
-  "meals": [ { "name": "Breakfast", "time": "08:30", "items": "Oats, banana, 2 eggs", "kcal": 620, "protein_g": 28 } ],
+  "targets": { "kcal_in": 2900, "balance_kcal": 300, "protein_g": 150, "carbs_g": 330, "fat_g": 80 }, // kcal_in = calories to eat that day
+  "meals": [ { "name": "Breakfast", "time": "08:30", "items": "Oats, banana, 2 eggs", "kcal": 620, "protein_g": 28, "source": "photo" } ], // source "photo" = estimated from a photo
   "estimated": true,        // food numbers are estimates
   "note": "Deficit of ~420 on a climbing day. Protein a bit low: add a shake after training." // 1-2 short sentences
 }
@@ -234,7 +279,7 @@ the athlete sends you what he ate at the end of the day. Estimate it, compare it
 
 - **Important:** `daily` is merged by date and the whole item is replaced. Read first (`action: read`), then send that day's full daily item (sleep, HRV etc.) with `nutrition` added. Otherwise the day's Garmin data is lost.
 - Use Garmin's total calories for `kcal_out`. If it isn't synced yet, write `null` and update later.
-- Targets: set them to match the training phase. On hard or long days, aim for a smaller deficit or balance.
+- Targets: set them to match the training phase and `plan.nutrition`. A day without `targets` uses `plan.nutrition.kcal_target` and `protein_target_g`.
 - Never invent values: what you don't know is `null`.
 
 ### Vitamins and minerals: `nutrition.micros` (same daily item)
@@ -256,6 +301,7 @@ Estimate these from the meals and add them to the same `nutrition` object. The a
 
 - **Body:** up to 5 MB. A full coach_data.json is about 35 KB today.
 - **Item:** one session or daily item can be at most 45,000 characters.
+- **Delete:** at most 100 items in `daily` and 100 in `sessions` per request.
 - **Speed:** a write takes about a second. Writes for the same athlete are serialised, so send one at a time.
 
 ## Example

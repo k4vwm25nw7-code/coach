@@ -1,6 +1,6 @@
 # Coach
 
-A personal training dashboard for running (marathon goal), climbing and strength. The front end is a static site: plain HTML and JavaScript, no build step. The data lives in a Supabase project, and your AI coach writes to it through one API endpoint.
+A personal training dashboard built around the athlete's goals: mass gain and nutrition, bouldering, hangboard, calisthenics and easy running. The front end is a static site: plain HTML and JavaScript, no build step. The data lives in a Supabase project, and your AI coach writes to it through one API endpoint.
 
 ## Run locally
 ```bash
@@ -10,7 +10,9 @@ Open http://localhost:8000. Signed out, the app shows sample data. Use **Sign in
 
 Forgot the password? Use **Forgot password?** on the sign-in form. The emailed link opens the site on a "Set a new password" screen. In Supabase, Auth → URL Configuration must list the site URL (`https://k4vwm25nw7-code.github.io/coach/`) as a redirect URL.
 
-Tests: `node --test` (checks the validation rules and the key comparison).
+Tests: `node --test` (checks the validation rules, the delete request, the key comparison and the calculations in `docs/calc.js`).
+
+The coach API can also remove stray rows (`action: "delete"`, see `BOT_API.md`). It needs the `coach_delete` migration applied (`supabase db push`) before the function is deployed.
 
 ## Setup
 Do this once, as the project owner.

@@ -4,6 +4,6 @@
 cd "$(dirname "$0")/docs" || exit 1
 V=$(date +%Y%m%d%H%M)
 printf %s "$V" > version.txt
-sed -i.bak -E 's#<script src="(config|sample|app)\.js(\?v=[0-9]+)?"></script>#<script src="\1.js?v='"$V"'"></script>#' index.html && rm -f index.html.bak
+sed -i.bak -E 's#<script src="(config|sample|calc|app)\.js(\?v=[0-9]+)?"></script>#<script src="\1.js?v='"$V"'"></script>#' index.html && rm -f index.html.bak
 sed -i.bak -E "s#^const APP_V = '[0-9]+';#const APP_V = '$V';#" app.js && rm -f app.js.bak
 echo "version $V"

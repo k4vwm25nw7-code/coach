@@ -6,9 +6,13 @@ export const STATUS = ['planned', 'done', 'skipped', 'moved'];
 export const FLAGS = ['green', 'yellow', 'red'];
 export const MAX_BODY = 5 * 1024 * 1024;
 export const MAX_ITEM = 45000; // characters of JSON in one session or daily item
+export const MAX_DELETE = 100; // items per array in one delete request
 
 const arr = v => Array.isArray(v) ? v : [];
 const isNum = v => typeof v === 'number' && isFinite(v);
+const isObj = v => !!v && typeof v === 'object' && !Array.isArray(v);
+// Quote a supplied value in an error only when it is text: interpolating an object can throw (e.g. {toString: 1}).
+const showVal = v => typeof v === 'string' ? `"${v}"` : 'this value';
 
 // YYYY-MM-DD and a real calendar day (2027-02-31 is not).
 const isDate = s => {
@@ -20,7 +24,8 @@ const isDate = s => {
 
 // Returns a list of problems; empty means the payload is good. mode is 'full' or 'merge'.
 export function validate(d, mode) {
-  const E = [], okD = s => s == null || isDate(s);
+  const E = [], okD = s => s == null || isDate(s), okN = v => v == null || isNum(v);
+  const okR = (v, lo, hi) => v == null || (isNum(v) && v >= lo && v <= hi);
   if (!d || typeof d !== 'object' || Array.isArray(d)) return ['data must be the coach_data.json object.'];
   if (mode === 'full') {
     if (typeof d.updated !== 'string' || isNaN(Date.parse(d.updated))) E.push('updated: must be an ISO datetime.');
@@ -29,16 +34,41 @@ export function validate(d, mode) {
       if (!okD(d.plan.start_date)) E.push('plan.start_date: YYYY-MM-DD or null.');
       if (!okD(d.plan.horizon_end)) E.push('plan.horizon_end: YYYY-MM-DD or null.');
       if (d.plan.race != null && (typeof d.plan.race !== 'object' || !okD(d.plan.race.date))) E.push('plan.race: null or {name, date}.');
+      if (d.plan.goals != null && !Array.isArray(d.plan.goals)) E.push('plan.goals: must be an array.');
+      const n = d.plan.nutrition;
+      if (n != null && !isObj(n)) E.push('plan.nutrition: object or null.');
+      else if (n && !okD(n.bulk_from)) E.push('plan.nutrition.bulk_from: YYYY-MM-DD or null.');
     }
   } else if (d.updated != null && (typeof d.updated !== 'string' || isNaN(Date.parse(d.updated)))) E.push('updated: must be an ISO datetime.');
+  ['hangboard', 'climbing', 'calisthenics'].forEach(k => { if (d[k] != null && !isObj(d[k])) E.push(`${k}: object or null.`); });
+  if (isObj(d.hangboard)) {
+    const h = d.hangboard;
+    if (!okD(h.starts)) E.push('hangboard.starts: YYYY-MM-DD or null.');
+    if (h.sessions != null && !Array.isArray(h.sessions)) E.push('hangboard.sessions: must be an array.');
+    arr(h.sessions).forEach((x, i) => {
+      if (!isObj(x)) return E.push(`hangboard.sessions[${i}]: not an object.`);
+      if (!isDate(x.date)) E.push(`hangboard.sessions[${i}].date: YYYY-MM-DD required.`);
+      ['added_kg', 'hang_sec', 'reps', 'sets'].forEach(k => { if (!okN(x[k])) E.push(`hangboard.sessions[${i}].${k}: number or null.`); });
+      if (!okR(x.finger_pain, 0, 10)) E.push(`hangboard.sessions[${i}].finger_pain: 0-10 or null.`);
+    });
+  }
+  if (isObj(d.climbing) && d.climbing.projects != null) {
+    if (!Array.isArray(d.climbing.projects)) E.push('climbing.projects: must be an array.');
+    else d.climbing.projects.forEach((p, i) => { if (!isObj(p)) E.push(`climbing.projects[${i}]: not an object.`); });
+  }
+  if (isObj(d.calisthenics)) ['paused_until', 'reentry_until'].forEach(k => { if (!okD(d.calisthenics[k])) E.push(`calisthenics.${k}: YYYY-MM-DD or null.`); });
   ['phases', 'weeks', 'sessions', 'daily', 'tests', 'coach_log'].forEach(k => { if (d[k] != null && !Array.isArray(d[k])) E.push(`${k}: must be an array.`); });
   arr(d.sessions).forEach((s, i) => {
     if (!s || typeof s !== 'object') return E.push(`sessions[${i}]: not an object.`);
     if (!isDate(s.date)) E.push(`sessions[${i}].date: YYYY-MM-DD required.`);
-    if (s.sport != null && !SPORTS.includes(s.sport)) E.push(`sessions[${i}].sport: "${s.sport}" is not one of ${SPORTS.join('|')}.`);
+    if (s.sport != null && !SPORTS.includes(s.sport)) E.push(`sessions[${i}].sport: ${showVal(s.sport)} is not one of ${SPORTS.join('|')}.`);
     if (s.status != null && !STATUS.includes(s.status)) E.push(`sessions[${i}].status: "${s.status}" is not one of ${STATUS.join('|')}.`);
     if (s.planned_min != null && !isNum(s.planned_min)) E.push(`sessions[${i}].planned_min: number or null.`);
     if (s.actual != null && typeof s.actual !== 'object') E.push(`sessions[${i}].actual: object or null.`);
+    else if (s.actual) {
+      if (!okR(s.actual.rpe, 0, 10)) E.push(`sessions[${i}].actual.rpe: 0-10 or null.`);
+      if (!okR(s.actual.z2_min, 0, Infinity)) E.push(`sessions[${i}].actual.z2_min: zero or more, or null.`);
+    }
   });
   const seen = {};
   arr(d.daily).forEach((x, i) => {
@@ -46,12 +76,43 @@ export function validate(d, mode) {
     if (!isDate(x.date)) E.push(`daily[${i}].date: YYYY-MM-DD required.`);
     else if (seen[x.date]) E.push(`daily[${i}].date: ${x.date} appears twice.`); else seen[x.date] = 1;
     if (x.readiness_flag != null && !FLAGS.includes(x.readiness_flag)) E.push(`daily[${i}].readiness_flag: green|yellow|red or null.`);
-    ['sleep_score', 'sleep_hours', 'rhr_bpm', 'hrv_overnight_ms', 'hrv_7d_ms', 'training_readiness', 'body_battery_charged', 'acute_load']
+    ['sleep_score', 'sleep_hours', 'rhr_bpm', 'hrv_overnight_ms', 'hrv_7d_ms', 'training_readiness', 'body_battery_charged', 'acute_load', 'weight_kg']
       .forEach(k => { if (x[k] != null && !isNum(x[k])) E.push(`daily[${i}].${k}: number or null.`); });
   });
-  arr(d.weeks).forEach((w, i) => { if (!w || !isNum(w.week)) E.push(`weeks[${i}].week: number required.`); else if (!okD(w.start) || !okD(w.end)) E.push(`weeks[${i}]: start/end must be YYYY-MM-DD.`); });
+  arr(d.weeks).forEach((w, i) => {
+    if (!w || !isNum(w.week)) return E.push(`weeks[${i}].week: number required.`);
+    if (!okD(w.start) || !okD(w.end)) E.push(`weeks[${i}]: start/end must be YYYY-MM-DD.`);
+    if (w.slot_minutes != null && (!isObj(w.slot_minutes) || !Object.values(w.slot_minutes).every(okN))) E.push(`weeks[${i}].slot_minutes: object of numbers or null.`);
+  });
+  arr(d.tests).forEach((t, i) => {
+    if (!isObj(t) || typeof t.test !== 'string' || !t.test.trim()) return E.push(`tests[${i}].test: a name is required.`);
+    if (!okN(t.value)) E.push(`tests[${i}].value: number or null.`);
+  });
   arr(d.phases).forEach((p, i) => { if (!p || p.id == null) E.push(`phases[${i}].id: required.`); });
   arr(d.sessions).concat(arr(d.daily)).forEach(x => { if (x && JSON.stringify(x).length > MAX_ITEM) E.push(`item ${x.date}: larger than ${MAX_ITEM} characters.`); });
+  return E;
+}
+
+// A delete request: {action:"delete", daily:[date], sessions:[{date, start, sport}]}. Returns a list of problems.
+export function validateDelete(b) {
+  const E = [];
+  if (!isObj(b)) return ['Body must be a JSON object.'];
+  Object.keys(b).filter(k => !['action', 'daily', 'sessions', 'key'].includes(k)).forEach(k => E.push(`${k}: not allowed in a delete.`));
+  // Defaults apply only to omitted fields: an explicit null is an error, not "left out".
+  const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+  ['daily', 'sessions'].forEach(k => {
+    if (has(b, k) && !Array.isArray(b[k])) E.push(`${k}: must be an array.`);
+    else if (arr(b[k]).length > MAX_DELETE) E.push(`${k}: at most ${MAX_DELETE} items.`);
+  });
+  if (!arr(b.daily).length && !arr(b.sessions).length) E.push('Nothing to delete: give daily dates or sessions.');
+  arr(b.daily).forEach((d, i) => { if (!isDate(d)) E.push(`daily[${i}]: YYYY-MM-DD required.`); });
+  arr(b.sessions).forEach((s, i) => {
+    if (!isObj(s)) return E.push(`sessions[${i}]: not an object.`);
+    Object.keys(s).filter(k => !['date', 'start', 'sport'].includes(k)).forEach(k => E.push(`sessions[${i}].${k}: not allowed.`));
+    if (!isDate(s.date)) E.push(`sessions[${i}].date: YYYY-MM-DD required.`);
+    if (has(s, 'start') && typeof s.start !== 'string') E.push(`sessions[${i}].start: text, or leave it out.`);
+    if (has(s, 'sport') && s.sport !== '' && !SPORTS.includes(s.sport)) E.push(`sessions[${i}].sport: ${showVal(s.sport)} is not one of ${SPORTS.join('|')}.`);
+  });
   return E;
 }
 
