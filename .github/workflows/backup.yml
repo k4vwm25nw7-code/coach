@@ -1,0 +1,46 @@
+name: Backup database
+
+# Weekly dump of the public schema, encrypted before upload.
+# Secrets: SUPABASE_DB_URL (session pooler connection string) and BACKUP_PASSPHRASE.
+on:
+  schedule:
+    - cron: '17 3 * * 0'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  backup:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Install the PostgreSQL 17 client
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y postgresql-client-17
+
+      - name: Dump and encrypt
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          set -eu
+          [ -n "$SUPABASE_DB_URL" ] && [ -n "$BACKUP_PASSPHRASE" ] || { echo "Missing a backup secret."; exit 1; }
+          PGDUMP=/usr/lib/postgresql/17/bin/pg_dump
+          mkdir out
+          "$PGDUMP" --schema-only --schema=public --no-owner --file=out/schema.sql "$SUPABASE_DB_URL"
+          "$PGDUMP" --data-only --schema=public --no-owner --file=out/data.sql "$SUPABASE_DB_URL"
+          tar -C out -czf backup.tar.gz schema.sql data.sql
+          printf %s "$BACKUP_PASSPHRASE" | gpg --batch --pinentry-mode loopback --passphrase-fd 0 \
+            --symmetric --cipher-algo AES256 --output "coach-backup-$(date -u +%F).tar.gz.gpg" backup.tar.gz
+          rm -rf out backup.tar.gz
+
+      - name: Upload the encrypted backup
+        uses: actions/upload-artifact@v4
+        with:
+          name: coach-backup
+          path: coach-backup-*.tar.gz.gpg
+          retention-days: 90
+          if-no-files-found: error
