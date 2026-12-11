@@ -165,6 +165,12 @@ test('testPoints charts undated results by week, else by order', () => {
   assert.deepEqual(C.testPoints(null), []);
 });
 
+test('testPoints puts the newest dated result last when dated and undated mix', () => {
+  const p = C.testPoints([{ week: 1, value: 10, date: day(40) }, { week: 6, value: 30 }, { value: 5 }, { week: 3, value: 20 }, { week: 9, value: 40, date: day(20) }]);
+  assert.deepEqual(p.map(x => x.value), [5, 20, 30, 40, 10]);
+  assert.deepEqual(C.testPoints([{ value: 1, date: day(9) }, { value: 2, done: day(2) }]).map(x => x.value), [2, 1]);
+});
+
 test('climbLoad is RPE × minutes and ignores sessions without RPE', () => {
   assert.equal(C.climbLoad([
     { sport: 'climb', status: 'done', actual: { min: 90, rpe: 8 } },

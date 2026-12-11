@@ -28,6 +28,7 @@ const isQ = s => s.quality === true || (s.quality !== false && QUAL.test(`${s.ti
 const arr = v => Array.isArray(v) ? v : [];
 // slot_minutes keys are slot names (long_run, easy_run, climb1, strength_each…): map them to a sport.
 const slotSport = k => /run/i.test(k) ? 'run' : /climb|boulder|lead|board/i.test(k) ? 'climb' : /strength|gym|ring/i.test(k) ? 'strength' : /mobil|yoga|stretch/i.test(k) ? 'mobility' : null;
+const spName = k => Object.hasOwn(SPORT_NAME, k) ? SPORT_NAME[k] : slotName(k); // own keys only: a "constructor" slot is not Object's
 const slotName = k => String(k).replace(/_/g, ' ').replace(/^./, c => c.toUpperCase()).replace(/ ([a-z])$/, (_, c) => ' ' + c.toUpperCase()); // climb_a -> Climb A
 
 // ---------- models (tune here) ----------
@@ -565,7 +566,7 @@ function weekGlance() {
 function planRows(ss, w, link) {
   const ord = r => SPORTS.includes(r.sport) ? SPORTS.indexOf(r.sport) : SPORTS.length;
   const rows = Calc.weekPlanVsDone(ss, w?.slot_minutes).sort((x, y) => ord(x) - ord(y) || x.key.localeCompare(y.key));
-  return rows.map(r => `<div class="srow${link && r.sport ? ' lk' : ''}"${link && r.sport ? ddA('sp:' + r.sport) : ''}><span class="chip" style="--c0:${sc(r.sport)}"><span class="dot"></span>${esc(SPORT_NAME[r.key] || slotName(r.key))}</span>
+  return rows.map(r => `<div class="srow${link && r.sport ? ' lk' : ''}"${link && r.sport ? ddA('sp:' + r.sport) : ''}><span class="chip" style="--c0:${sc(r.sport)}"><span class="dot"></span>${esc(spName(r.key))}</span>
     <div class="track"><i class="pl" style="width:100%;background:${sc(r.sport)}"></i><i style="width:${Math.min(100, r.done / r.planned * 100)}%;background:${sc(r.sport)}"></i></div>
     <span class="n"><b>${r.done}</b> / ${r.planned}${r.done >= r.planned ? ' <span class="ok">✓</span>' : ''}</span></div>`).join('') || '<div class="nd">No sessions this week</div>';
 }
@@ -632,7 +633,7 @@ function scrPlan() {
   <p class="sub">${esc(fd(D.plan?.start_date, { day: 'numeric', month: 'short', year: 'numeric' }))} → ${esc(fd(D.plan?.horizon_end, { day: 'numeric', month: 'short', year: 'numeric' }))}${hasRace() ? ` · Race: ${esc(D.plan.race.name || '')} ${esc(fd(D.plan.race.date, { day: 'numeric', month: 'short', year: 'numeric' }))}` : ''}</p>
   ${gl}
   <h2>Weeks</h2>
-  <div class="phases">${ph.map(p => { const n = (p.week_to - p.week_from + 1) || 1, narrow = n / phTot < 0.25; return `<div${narrow ? ' class="nar"' : ''} style="flex:${n};background:${phCol(p.id)}" title="${esc(p.name)}"${ddA('ph:' + p.id)}><b>${esc(narrow ? p.name.slice(0, 3) : p.name)}</b>${narrow ? '' : `W${esc(p.week_from)}–${esc(p.week_to)}`}</div>`; }).join('')}</div>
+  <div class="phases">${ph.map(p => { const n = (p.week_to - p.week_from + 1) || 1, narrow = n / phTot < 0.25, nm = String(p.name ?? p.id ?? ''); return `<div${narrow ? ' class="nar"' : ''} style="flex:${n};background:${phCol(p.id)}" title="${esc(nm)}"${ddA('ph:' + p.id)}><b>${esc(narrow ? nm.slice(0, 3) : nm)}</b>${narrow ? '' : `W${esc(p.week_from)}–${esc(p.week_to)}`}</div>`; }).join('')}</div>
   ${ph.some(p => ((p.week_to - p.week_from + 1) || 1) / phTot < 0.25) ? `<p class="sub">${ph.map(p => esc(p.name) + ' W' + esc(p.week_from) + '–' + esc(p.week_to)).join(' · ')}</p>` : ''}
   <div class="bars" aria-label="Planned hours per week">${W.map(w => `<i class="${isDeload(w) ? 'rc' : ''}${w.week === cur ? ' cur' : ''}" style="height:${(wkHours(w) ?? 0) / mxH * 100}%;background:${phCol(w.phase)}" title="Week ${w.week}: ${wkHours(w) != null ? hh(wkHours(w)) : 'no plan'}"${ddA('wk:' + w.week)}></i>`).join('')}</div>
   <div class="lg"><span>Bar height = planned hours</span><span>Striped = deload week</span><span>Outlined = this week</span></div>
@@ -648,7 +649,7 @@ function weekRow(w, cur, mxH) {
   if (open) {
     const [a, b] = weekRange(w.week), ss = a ? sesIn(a, b) : [];
     const sm = w.slot_minutes || {};
-    x = `<div class="wkx">${Object.keys(sm).length ? `<div class="lg" style="margin-bottom:10px">${Object.keys(sm).map(k => `<span><i style="background:${sc(SPORTS.includes(k) ? k : slotSport(k))}"></i>${esc(SPORT_NAME[k] || slotName(k))} ${hm(sm[k]) ?? '—'}</span>`).join('')}</div>` : ''}
+    x = `<div class="wkx">${Object.keys(sm).length ? `<div class="lg" style="margin-bottom:10px">${Object.keys(sm).map(k => `<span><i style="background:${sc(SPORTS.includes(k) ? k : slotSport(k))}"></i>${esc(spName(k))} ${hm(sm[k]) ?? '—'}</span>`).join('')}</div>` : ''}
       ${ss.length ? ss.map(s => `<div class="mini lk"${ddA('s:' + sesId(s))}><span class="dot" style="background:${sc(s.sport)}"></span><span class="mm">${esc(fd(s.date, { weekday: 'short' }))}</span><span class="tt">${esc(s.title || '')}${isQ(s) ? ' <span class="pill q">Quality</span>' : ''}</span><span class="mm">${hm(s.planned_min) ?? ''}</span><span class="pill s-${STATUS.includes(s.status) ? s.status : 'planned'}">${esc(s.status || 'planned')}</span></div>`).join('') : '<span class="nd">Sessions not planned yet. The coach plans them closer to the week.</span>'}
       <p style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn ghost" data-goweek="${w.week}">Open in week view</button><button class="btn ghost"${ddA('wk:' + w.week)}>Week details ›</button></p></div>`;
   }
@@ -671,8 +672,8 @@ function lineSvg(W, H, xs, series, opt = {}) {
   const hasBars = series.some(s => s.bars); // bars need half a slot of room at each end
   const X = i => L + (xs.length === 1 ? iw / 2 : hasBars ? (i + .5) / xs.length * iw : i / (xs.length - 1) * iw), Y = v => opt.inv ? T + (v - lo) / (hi - lo) * ih : T + ih - (v - lo) / (hi - lo) * ih;
   let g = niceTicks(lo, hi).map(v => `<line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="${L - 6}" y="${Y(v) + 4}" fill="var(--faint)" font-size="11" text-anchor="end">${esc(opt.fmt ? opt.fmt(v) : v)}</text>`).join('');
-  const nl = W < 520 ? 3 : 5;
-  for (let k = 0; k < nl; k++) { const i = Math.round(k / (nl - 1) * (xs.length - 1)); g += `<text x="${X(i)}" y="${H - 4}" fill="var(--faint)" font-size="11" text-anchor="${k === 0 ? 'start' : k === nl - 1 ? 'end' : 'middle'}">${esc(opt.xl ? opt.xl[i] : fd(xs[i], { day: 'numeric', month: 'short' }))}</text>`; }
+  const nl = Math.min(W < 520 ? 3 : 5, xs.length); // never more labels than points
+  for (let k = 0; k < nl; k++) { const i = nl > 1 ? Math.round(k / (nl - 1) * (xs.length - 1)) : 0; g += `<text x="${X(i)}" y="${H - 4}" fill="var(--faint)" font-size="11" text-anchor="${nl === 1 ? 'middle' : k === 0 ? 'start' : k === nl - 1 ? 'end' : 'middle'}">${esc(opt.xl ? opt.xl[i] : fd(xs[i], { day: 'numeric', month: 'short' }))}</text>`; }
   for (const s of series) {
     if (!s.vals && !isNum(s.flat)) continue; // e.g. a baseline the coach has not set
     if (s.lo) { // a band between s.lo and s.vals; a zero-height band still shows as a line
@@ -1156,9 +1157,10 @@ function caliBlock() {
       return `<div class="mini"><span class="tt">${esc(e.name)}</span><span class="mm">${l ? `${esc(l.value)} ${esc(e.unit || '')} · ${esc(md(l.date))}` : '—'}</span></div>`; }).join('')}</div>`;
 }
 // This week's easy running: zone-2 minutes, time-weighted HR against the easy ceiling, number of runs. No distance or pace.
-function runCard(cap, z2) {
-  const [a, b] = weekRange(curWeekNo()); if (!a) return '';
-  const w = Calc.weekRun(sesIn(a, b), cap, z2), er = D.zones?.run?.easy_hr_range_bpm;
+// wk is the week whose dates contain today (the same pick as the climbing cards); only sessions through today count.
+function runCard(cap, z2, wk, t) {
+  if (!wk) return '';
+  const w = Calc.weekRun(sesIn(wk.start, t < wk.end ? t : wk.end), cap, z2), er = D.zones?.run?.easy_hr_range_bpm;
   const ceil = Array.isArray(er) && er.filter(isNum).length === 2 ? `${er[0]}–${er[1]}` : isNum(cap) ? `${cap}` : null;
   const hc = isNum(w.hr) && isNum(cap) ? ` style="color:${w.hr > cap ? 'var(--red)' : 'var(--green)'}"` : '';
   return `<div class="card"${ddA('sp:run')}><div class="k">This week · easy running</div><div class="mx3">
@@ -1290,7 +1292,7 @@ function scrTrends() {
   ${hb ? `<h2>Hangboard</h2>${hb}` : ''}
   ${ca ? `<h2>Calisthenics</h2>${ca}` : ''}
   <h2>Running</h2>
-  ${runCard(runCap, z2)}
+  ${runCard(runCap, z2, ci >= 0 ? wks[ci] : null, t)}
   ${multiBox('Easy sessions: average heart rate', disc ? `<span style="font-size:15px">${esc(disc)} <span class="sub">under cap</span></span>` : '', [['run', 'Easy runs']].map(([sp, l]) => ({ id: 'cEasy_' + sp, label: `<span class="dot" style="background:${sc(sp)}"></span>${l}` })), lgd('var(--green)', 'Under the cap') + lgd('var(--red)', 'Over the cap'), 'heat')}
   ${note('Each dot is one easy session. The green zone is below the coach\'s heart-rate cap, where easy sessions should stay. The count above is since the plan started (or for this range).')}
   ${sleepCard()}
@@ -1325,7 +1327,7 @@ function scrTests() {
     const dated = tp.every(p => p.date), xl = tp.map(p => p.date ? fd(p.date, { day: 'numeric', month: 'short' }) : p.label);
     const topt = dated ? {} : { xl, titles: tp.map(p => p.date ? fd(p.date, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }) : p.label) };
     if (tp.length >= 2) charts.push(['cTest' + k, (W, H) => lineSvg(W, H, tp.map(p => p.date || p.label), [{ l: ty, f: v => `${r1(v)}${unit ? ' ' + unit : ''}`, vals: tp.map(p => p.value), color: sc(testSport(ty)), dots: true, w: 2.5, end: true }], { fmt: v => r1(v), dd: tp.map(() => 'test:' + ty), ...topt })]);
-    return `<h2>${esc(ty)}</h2>${num.length >= 2 ? chartBox('cTest' + k, esc(ty), esc(tRes(num[num.length - 1])), '', 'test:' + ty) : ''}
+    return `<h2>${esc(ty)}</h2>${tp.length >= 2 ? chartBox('cTest' + k, esc(ty), esc(`${tp[tp.length - 1].value}${unit ? ' ' + unit : ''}`), '', 'test:' + ty) : ''}
     <table><thead><tr><th>When</th><th>Status</th><th>Result</th></tr></thead><tbody>${rows.map(x => `<tr${ddA('test:' + ty)}><td style="white-space:nowrap">${isNum(x.week) ? `W${esc(x.week)}` : esc(fd(tDate(x), { day: 'numeric', month: 'short' }))}</td><td>${tDone(x) ? `<span class="pill s-done">Done${pd(tDate(x)) ? ' ' + esc(fd(tDate(x), { day: 'numeric', month: 'short' })) : ''}</span>` : `<span class="pill ${isNum(x.week) && x.week < cur ? 's-skipped' : 's-planned'}">${isNum(x.week) && x.week < cur ? 'Not done' : 'Planned'}</span>`}</td><td>${tRes(x) ? esc(tRes(x)) : ND}</td></tr>`).join('')}</tbody></table>`; }).join('');
   return `<p style="margin:0"><a class="sub" href="#plan" style="color:var(--tint);text-decoration:none">‹ Plan</a></p><h1>Zones and tests</h1>
   <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr))">${zcard('run', z.run)}${z.climb ? zcard('climb', z.climb) : ''}</div>
@@ -2023,7 +2025,7 @@ document.querySelectorAll('nav.tabs a').forEach(a => a.addEventListener('click',
 // ---------- app updates ----------
 // GitHub lets phones keep old files for 10 minutes. On open and when coming back to the front,
 // check version.txt; if a newer version is out, refetch the page past the cache and reload once.
-const APP_V = '202612112324';
+const APP_V = '202612112330';
 async function checkUpdate() {
   if (!/^https?:/.test(location.protocol) || recovering || linkErr) return; // a reload would lose the recovery link
   try {

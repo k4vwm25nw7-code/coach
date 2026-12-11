@@ -100,13 +100,16 @@
     return ok.length ? ok.reduce((x, s) => x + s.actual.rpe * s.actual.min, 0) : null;
   }
 
-  // Chart points for one test: every result with a numeric value, in the given order. Each point has its date
+  // Chart points for one test: every result with a numeric value. Each point has its date
   // (date, else done, when YYYY-MM-DD) and a label: the date, else the week ("W3"), else its position ("#2").
+  // Order: undated results first (by week, then input order), then dated ones by date, so the newest dated value is last.
   function testPoints(rows) {
-    return arr(rows).filter(r => r && isNum(r.value)).map((r, i) => {
+    const pts = arr(rows).filter(r => r && isNum(r.value)).map((r, i) => {
       const date = utc(r.date) != null ? r.date : utc(r.done) != null ? r.done : null;
-      return { value: r.value, date, label: date || (isNum(r.week) ? 'W' + r.week : '#' + (i + 1)) };
+      return { value: r.value, date, label: date || (isNum(r.week) ? 'W' + r.week : '#' + (i + 1)), wk: isNum(r.week) ? r.week : -Infinity, i };
     });
+    pts.sort((a, b) => (a.date ? 1 : 0) - (b.date ? 1 : 0) || (a.date && b.date ? a.date.localeCompare(b.date) : 0) || (a.date || a.wk === b.wk ? 0 : a.wk - b.wk) || a.i - b.i);
+    return pts.map(({ value, date, label }) => ({ value, date, label }));
   }
 
   // paused until paused_until, gradual until reentry_until, then active. An explicit status wins. null without data.
