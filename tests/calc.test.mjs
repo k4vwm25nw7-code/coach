@@ -159,7 +159,7 @@ test('weekRun counts done runs without synced data, but not for minutes or HR', 
 
 test('testPoints charts undated results by week, else by order', () => {
   assert.deepEqual(C.testPoints([{ value: 20 }, { value: 24, result: 'x' }, { result: 'felt good' }]), [
-    { value: 20, date: null, label: '#1' }, { value: 24, date: null, label: '#2' }]);
+    { value: 20, unit: '', date: null, label: '#1' }, { value: 24, unit: '', date: null, label: '#2' }]);
   assert.deepEqual(C.testPoints([{ week: 2, value: 20 }, { week: 6, value: 24, done: true }]).map(p => p.label), ['W2', 'W6']);
   assert.deepEqual(C.testPoints([{ week: 2, value: 20, date: day(3) }, { value: 24, done: day(9) }]).map(p => [p.date, p.label]), [[day(3), day(3)], [day(9), day(9)]]);
   assert.deepEqual(C.testPoints(null), []);
@@ -169,6 +169,11 @@ test('testPoints puts the newest dated result last when dated and undated mix', 
   const p = C.testPoints([{ week: 1, value: 10, date: day(40) }, { week: 6, value: 30 }, { value: 5 }, { week: 3, value: 20 }, { week: 9, value: 40, date: day(20) }]);
   assert.deepEqual(p.map(x => x.value), [5, 20, 30, 40, 10]);
   assert.deepEqual(C.testPoints([{ value: 1, date: day(9) }, { value: 2, done: day(2) }]).map(x => x.value), [2, 1]);
+});
+
+test('testPoints keeps each result\'s own unit', () => {
+  const p = C.testPoints([{ week: 1, value: 10, unit: 'kg' }, { week: 2, value: 20, unit: 'lb' }, { week: 3, value: 12 }, { week: 4, value: 5, unit: { x: 1 } }]);
+  assert.deepEqual(p.map(x => [x.value, x.unit]), [[10, 'kg'], [20, 'lb'], [12, ''], [5, '']]);
 });
 
 test('climbLoad is RPE × minutes and ignores sessions without RPE', () => {

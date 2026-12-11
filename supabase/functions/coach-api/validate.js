@@ -11,6 +11,8 @@ export const MAX_DELETE = 100; // items per array in one delete request
 const arr = v => Array.isArray(v) ? v : [];
 const isNum = v => typeof v === 'number' && isFinite(v);
 const isObj = v => !!v && typeof v === 'object' && !Array.isArray(v);
+// Quote a supplied value in an error only when it is text: interpolating an object can throw (e.g. {toString: 1}).
+const showVal = v => typeof v === 'string' ? `"${v}"` : 'this value';
 
 // YYYY-MM-DD and a real calendar day (2027-02-31 is not).
 const isDate = s => {
@@ -59,7 +61,7 @@ export function validate(d, mode) {
   arr(d.sessions).forEach((s, i) => {
     if (!s || typeof s !== 'object') return E.push(`sessions[${i}]: not an object.`);
     if (!isDate(s.date)) E.push(`sessions[${i}].date: YYYY-MM-DD required.`);
-    if (s.sport != null && !SPORTS.includes(s.sport)) E.push(`sessions[${i}].sport: "${s.sport}" is not one of ${SPORTS.join('|')}.`);
+    if (s.sport != null && !SPORTS.includes(s.sport)) E.push(`sessions[${i}].sport: ${showVal(s.sport)} is not one of ${SPORTS.join('|')}.`);
     if (s.status != null && !STATUS.includes(s.status)) E.push(`sessions[${i}].status: "${s.status}" is not one of ${STATUS.join('|')}.`);
     if (s.planned_min != null && !isNum(s.planned_min)) E.push(`sessions[${i}].planned_min: number or null.`);
     if (s.actual != null && typeof s.actual !== 'object') E.push(`sessions[${i}].actual: object or null.`);
@@ -109,7 +111,7 @@ export function validateDelete(b) {
     Object.keys(s).filter(k => !['date', 'start', 'sport'].includes(k)).forEach(k => E.push(`sessions[${i}].${k}: not allowed.`));
     if (!isDate(s.date)) E.push(`sessions[${i}].date: YYYY-MM-DD required.`);
     if (has(s, 'start') && typeof s.start !== 'string') E.push(`sessions[${i}].start: text, or leave it out.`);
-    if (has(s, 'sport') && s.sport !== '' && !SPORTS.includes(s.sport)) E.push(`sessions[${i}].sport: "${s.sport}" is not one of ${SPORTS.join('|')}.`);
+    if (has(s, 'sport') && s.sport !== '' && !SPORTS.includes(s.sport)) E.push(`sessions[${i}].sport: ${showVal(s.sport)} is not one of ${SPORTS.join('|')}.`);
   });
   return E;
 }

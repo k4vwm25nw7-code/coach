@@ -129,6 +129,14 @@ test('validateDelete rejects bad requests', () => {
   assert.equal(validateDelete([]).length, 1);
 });
 
+test('a non-text sport is a 400 error, not a crash while formatting it', () => {
+  const bad = { toString: 1 };
+  has(validateDelete({ action: 'delete', sessions: [{ date: '2027-01-04', sport: bad }] }), 'sessions[0].sport');
+  has(validateDelete({ action: 'delete', sessions: [{ date: '2027-01-04', sport: Object.create(null) }] }), 'sessions[0].sport');
+  const d = example(); d.sessions[0].sport = bad;
+  has(validate(d), 'sessions[0].sport');
+});
+
 test('sameKey is exact and never accepts empty', () => {
   assert.equal(sameKey('abc123', 'abc123'), true);
   assert.equal(sameKey('abc123', 'abc124'), false);

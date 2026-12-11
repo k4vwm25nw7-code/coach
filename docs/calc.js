@@ -106,10 +106,10 @@
   function testPoints(rows) {
     const pts = arr(rows).filter(r => r && isNum(r.value)).map((r, i) => {
       const date = utc(r.date) != null ? r.date : utc(r.done) != null ? r.done : null;
-      return { value: r.value, date, label: date || (isNum(r.week) ? 'W' + r.week : '#' + (i + 1)), wk: isNum(r.week) ? r.week : -Infinity, i };
+      return { value: r.value, unit: typeof r.unit === 'string' ? r.unit.trim() : '', date, label: date || (isNum(r.week) ? 'W' + r.week : '#' + (i + 1)), wk: isNum(r.week) ? r.week : -Infinity, i };
     });
     pts.sort((a, b) => (a.date ? 1 : 0) - (b.date ? 1 : 0) || (a.date && b.date ? a.date.localeCompare(b.date) : 0) || (a.date || a.wk === b.wk ? 0 : a.wk - b.wk) || a.i - b.i);
-    return pts.map(({ value, date, label }) => ({ value, date, label }));
+    return pts.map(({ value, unit, date, label }) => ({ value, unit, date, label }));
   }
 
   // paused until paused_until, gradual until reentry_until, then active. An explicit status wins. null without data.

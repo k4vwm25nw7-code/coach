@@ -1244,13 +1244,15 @@ function scrTrends() {
   // 4. volume (and form, below it)
   const labels = wks.map(wkLabel);
   const stacks = SPORTS.map(sp => ({ color: sc(sp), sp, l: SPORT_NAME[sp], vals: wks.map(w => wkMin(w, sp) / 60) }));
-  const marker = wks.map(w => isNum(w.target_hours) ? w.target_hours : null);
+  const marker = wks.map(wkHours);
   charts.push(['cVol', (W, H) => stackSvg(W, H, labels, stacks, marker, wo)]);
   const lastW = wks.length ? stacks.reduce((a, s) => a + s.vals[s.vals.length - 1], 0) : null;
   const pw = D.weeks.filter(w => w.start <= t);
   let cd = 0, ct = 0; const cumD = [], cumT = [];
-  for (const w of pw) { cd += wkMin(w) / 60; ct += isNum(w.target_hours) ? (w.end <= t ? w.target_hours : w.target_hours * Math.min(1, (pd(t) - pd(w.start)) / 864e5 / 7 + 1 / 7)) : 0; cumD.push(cd); cumT.push(ct); }
-  charts.push(['cCum', (W, H) => lineSvg(W, H, pw.map(w => w.start), [{ l: 'Target', f: hh, vals: cumT, color: 'var(--faint)', w: 1.5 }, { l: 'Done', f: hh, vals: cumD, color: 'var(--done)', w: 2.5, dots: true, end: true }], { zero: true, fmt: hh, ...wkOpt(pw) })]);
+  // Target hours come from target_hours or the planned slot minutes; with neither, there is no target to show.
+  const hasT = pw.some(w => wkHours(w) != null);
+  for (const w of pw) { const th = wkHours(w); cd += wkMin(w) / 60; ct += th != null ? (w.end <= t ? th : th * Math.min(1, (pd(t) - pd(w.start)) / 864e5 / 7 + 1 / 7)) : 0; cumD.push(cd); cumT.push(hasT ? ct : null); }
+  charts.push(['cCum', (W, H) => lineSvg(W, H, pw.map(w => w.start), [{ l: 'Target', f: hh, vals: cumT, color: 'var(--faint)', w: 1.5 },{ l: 'Done', f: hh, vals: cumD, color: 'var(--done)', w: 2.5, dots: true, end: true }], { zero: true, fmt: hh, ...wkOpt(pw) })]);
 
   // 5. recovery (folded)
   const xs = []; for (let d = pd(from); ymd(d) <= t; d = addD(d, 1)) xs.push(ymd(d));
@@ -1302,7 +1304,7 @@ function scrTrends() {
   ${note('Minutes done against minutes planned up to today. Weeks before the plan have no plan, so no bar.')}
   <h2>Volume</h2>
   ${chartBox('cVol', 'Weekly volume by sport', lastW != null ? hh(lastW) + ' <span class="sub">this week</span>' : null, SPORTS.map(s => lgi(sc(s), SPORT_NAME[s])).join('') + '<span>White tick = target hours</span>', 'vol')}
-  ${chartBox('cCum', 'Hours since the plan started', cumD.length ? `${hh(cd)} <span class="sub">of ${hh(ct)} target</span>` : null, lgi('var(--done)', 'Done') + lgi('var(--faint)', 'Target'), null)}
+  ${chartBox('cCum', 'Hours since the plan started', cumD.length ? `${hh(cd)}${hasT ? ` <span class="sub">of ${hh(ct)} target</span>` : ''}` : null, lgi('var(--done)', 'Done') + (hasT ? lgi('var(--faint)', 'Target') : ''), null)}
   ${note('Running total of training hours against the plan\'s weekly targets (the current week counts pro rata).')}
   ${formTrendsCard(from, t)}
   <details class="fold" id="recFold"${recOpen ? ' open' : ''}><summary>Recovery <span class="sub">HRV, resting HR, sleep, load (also in Garmin)</span></summary>
@@ -1323,11 +1325,13 @@ function scrTests() {
   const cur = curWeekNo();
   const html = types.map((ty, k) => {
     // Undated results are placed by week label or by order, so two numeric results always make a chart.
-    const rows = testsOf(ty), num = rows.filter(x => isNum(x.value)), unit = num.find(x => x.unit)?.unit || '', tp = Calc.testPoints(rows);
+    const rows = testsOf(ty), tp = Calc.testPoints(rows);
     const dated = tp.every(p => p.date), xl = tp.map(p => p.date ? fd(p.date, { day: 'numeric', month: 'short' }) : p.label);
     const topt = dated ? {} : { xl, titles: tp.map(p => p.date ? fd(p.date, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }) : p.label) };
-    if (tp.length >= 2) charts.push(['cTest' + k, (W, H) => lineSvg(W, H, tp.map(p => p.date || p.label), [{ l: ty, f: v => `${r1(v)}${unit ? ' ' + unit : ''}`, vals: tp.map(p => p.value), color: sc(testSport(ty)), dots: true, w: 2.5, end: true }], { fmt: v => r1(v), dd: tp.map(() => 'test:' + ty), ...topt })]);
-    return `<h2>${esc(ty)}</h2>${tp.length >= 2 ? chartBox('cTest' + k, esc(ty), esc(`${tp[tp.length - 1].value}${unit ? ' ' + unit : ''}`), '', 'test:' + ty) : ''}
+    // One series per unit: each point keeps its own unit, and values in different units are never joined.
+    const units = [...new Set(tp.map(p => p.unit))], last = tp[tp.length - 1], wu = (v, un) => `${r1(v)}${un ? ' ' + un : ''}`;
+    if (tp.length >= 2) charts.push(['cTest' + k, (W, H) => lineSvg(W, H, tp.map(p => p.date || p.label), units.map(un => ({ l: units.length > 1 ? `${ty} (${un || 'no unit'})` : ty, f: v => wu(v, un), vals: tp.map(p => p.unit === un ? p.value : null), color: sc(testSport(ty)), dots: true, w: 2.5, end: un === last.unit })), { fmt: v => r1(v), dd: tp.map(() => 'test:' + ty), ...topt })]);
+    return `<h2>${esc(ty)}</h2>${tp.length >= 2 ? chartBox('cTest' + k, esc(ty), esc(`${last.value}${last.unit ? ' ' + last.unit : ''}`), '', 'test:' + ty) : ''}
     <table><thead><tr><th>When</th><th>Status</th><th>Result</th></tr></thead><tbody>${rows.map(x => `<tr${ddA('test:' + ty)}><td style="white-space:nowrap">${isNum(x.week) ? `W${esc(x.week)}` : esc(fd(tDate(x), { day: 'numeric', month: 'short' }))}</td><td>${tDone(x) ? `<span class="pill s-done">Done${pd(tDate(x)) ? ' ' + esc(fd(tDate(x), { day: 'numeric', month: 'short' })) : ''}</span>` : `<span class="pill ${isNum(x.week) && x.week < cur ? 's-skipped' : 's-planned'}">${isNum(x.week) && x.week < cur ? 'Not done' : 'Planned'}</span>`}</td><td>${tRes(x) ? esc(tRes(x)) : ND}</td></tr>`).join('')}</tbody></table>`; }).join('');
   return `<p style="margin:0"><a class="sub" href="#plan" style="color:var(--tint);text-decoration:none">‹ Plan</a></p><h1>Zones and tests</h1>
   <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr))">${zcard('run', z.run)}${z.climb ? zcard('climb', z.climb) : ''}</div>
@@ -1338,7 +1342,7 @@ const tDate = x => x.date || x.done || null;
 const tRes = x => isNum(x.value) ? `${x.value}${x.unit ? ' ' + x.unit : ''}` : x.result || null;
 const tDone = x => !!(x.done || tRes(x));
 const testsOf = ty => arr(D.tests).filter(x => x && x.test === ty).sort((a, b) => (a.week ?? 0) - (b.week ?? 0) || String(tDate(a) || '').localeCompare(String(tDate(b) || '')));
-const testSport = ty => TEST_SPORT[ty] || testsOf(ty).find(x => SPORTS.includes(x.sport))?.sport || null;
+const testSport = ty => (Object.hasOwn(TEST_SPORT, ty) ? TEST_SPORT[ty] : null) ||testsOf(ty).find(x => SPORTS.includes(x.sport))?.sport || null;
 
 function scrLog() {
   const L = arr(D.coach_log).filter(x => x && (x.change || x.date)).sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
@@ -2025,7 +2029,7 @@ document.querySelectorAll('nav.tabs a').forEach(a => a.addEventListener('click',
 // ---------- app updates ----------
 // GitHub lets phones keep old files for 10 minutes. On open and when coming back to the front,
 // check version.txt; if a newer version is out, refetch the page past the cache and reload once.
-const APP_V = '202612112330';
+const APP_V = '202612112336';
 async function checkUpdate() {
   if (!/^https?:/.test(location.protocol) || recovering || linkErr) return; // a reload would lose the recovery link
   try {
