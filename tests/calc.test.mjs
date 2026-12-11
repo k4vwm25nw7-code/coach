@@ -54,11 +54,32 @@ test('targetBand is flat before bulk_from, then rises by the monthly rate', () =
 test('targetBand anchors on the 7-day average before the bulk without start_weight_kg', () => {
   const nut = { bulk_from: day(20), bulk_rate_kg_per_month: [1, 1.5] };
   const pts = [{ date: day(0), v: 60 }, { date: day(12), v: 70 }, { date: day(14), v: 72 }, { date: day(25), v: 80 }];
-  assert.equal(C.targetBand(nut, pts, day(15)).anchor, 71); // days 8..14 before the bulk; day 0 and day 25 are out
+  assert.equal(C.targetBand(nut, pts, day(15)).anchor, 72); // days 13..19, the week before the bulk; days 0, 12 and 25 are out
   assert.equal(C.targetBand(nut, [{ date: day(25), v: 80 }], day(30)), null); // nothing before the bulk
   assert.equal(C.targetBand({ bulk_rate_kg_per_month: [1, 1.5], start_weight_kg: 72 }, pts, day(15)), null); // no bulk_from
   assert.equal(C.targetBand({ bulk_from: day(20), start_weight_kg: 72 }, pts, day(15)), null); // no rate
   assert.equal(C.targetBand(null, pts, day(15)), null);
+});
+
+test('targetBand uses the window before bulk_from first, even with a later weigh-in before it', () => {
+  const nut = { bulk_from: day(20), bulk_rate_kg_per_month: [1, 1.5] };
+  // day 19 is the day before; days 13..19 are the window. Day 10 is outside it.
+  const pts = [{ date: day(10), v: 60 }, { date: day(14), v: 70 }, { date: day(19), v: 72 }];
+  assert.equal(C.targetBand(nut, pts, day(25)).anchor, 71);
+  // last weigh-in day 12 is outside the day-before window (13..19): fall back to the 7 days ending on day 12
+  assert.equal(C.targetBand(nut, [{ date: day(2), v: 50 }, { date: day(6), v: 68 }, { date: day(12), v: 70 }], day(25)).anchor, 69);
+});
+
+test('weekNutrition skips empty and targets-only nutrition objects', () => {
+  const w = C.weekNutrition([
+    { date: day(0), nutrition: {} },
+    { date: day(1), nutrition: { kcal_target: 3000, protein_target_g: 160 } },
+    { date: day(2), nutrition: { kcal_in: null, protein_g: null, meals: [] } },
+    { date: day(3), nutrition: { meals: [{ name: 'Lunch' }] } },
+    { date: day(4), nutrition: { protein_g: 120 } }
+  ]);
+  assert.deepEqual(w, { kcal: null, protein: 120, days: 2 });
+  assert.deepEqual(C.weekNutrition([{ nutrition: {} }, { nutrition: { kcal_target: 3000 } }]), { kcal: null, protein: null, days: 0 });
 });
 
 test('weekNutrition averages logged days only', () => {
@@ -87,6 +108,20 @@ test('weekPlanVsDone groups by slot, else sport; skipped counts as planned only'
   assert.deepEqual(C.weekPlanVsDone([]), []);
 });
 
+test('weekPlanVsDone handles slot names like inherited object properties', () => {
+  const rows = C.weekPlanVsDone([
+    { sport: 'climb', slot: 'constructor', status: 'done', planned_min: 60 },
+    { sport: 'run', slot: '__proto__', status: 'planned', planned_min: 30 },
+    { sport: 'run', slot: 'toString', status: 'planned', planned_min: 20 }
+  ], { __proto__: null, toString: 25 });
+  const by = Object.fromEntries(rows.map(r => [r.key, r]));
+  assert.equal(rows.length, 3);
+  assert.deepEqual({ ...by.constructor }, { key: 'constructor', sport: 'climb', planned: 1, done: 1, pmin: 60, dmin: 60, target: null });
+  assert.equal(rows.find(r => r.key === '__proto__').planned, 1);
+  assert.equal(by.toString.target, 25);
+  assert.equal(C.weekPlanVsDone([{ sport: 'run', slot: 'valueOf' }], {})[0].target, null); // not Object.prototype.valueOf
+});
+
 test('zone2Min: z2_min, then laps, then the whole run under the cap', () => {
   assert.equal(C.zone2Min({ actual: { z2_min: 33, min: 50, avg_hr: 160 } }, 150), 33);
   const laps = [{ sec: 600, avg_hr: 140 }, { sec: 600, avg_hr: 155 }, { min: 5, avg_hr: 130 }, { sec: 300, avg_hr: 110 }];
@@ -109,6 +144,25 @@ test('weekRun: runs, minutes, zone 2 and time-weighted HR', () => {
   assert.equal(w.runs, 3); assert.equal(w.min, 110); assert.equal(w.z2, 60);
   near(w.hr, 145);
   assert.deepEqual(C.weekRun([], 150), { runs: 0, min: 0, z2: 0, hr: null });
+});
+
+test('weekRun counts done runs without synced data, but not for minutes or HR', () => {
+  const w = C.weekRun([
+    { sport: 'run', status: 'done', actual: null, planned_min: 40 },
+    { sport: 'run', status: 'done' },
+    { sport: 'run', status: 'done', actual: { min: 30, avg_hr: 140 } },
+    { sport: 'run', status: 'skipped', actual: null }
+  ], 150);
+  assert.deepEqual(w, { runs: 3, min: 30, z2: 30, hr: 140 });
+  assert.deepEqual(C.weekRun([{ sport: 'run', status: 'done', actual: null }], 150), { runs: 1, min: 0, z2: 0, hr: null });
+});
+
+test('testPoints charts undated results by week, else by order', () => {
+  assert.deepEqual(C.testPoints([{ value: 20 }, { value: 24, result: 'x' }, { result: 'felt good' }]), [
+    { value: 20, date: null, label: '#1' }, { value: 24, date: null, label: '#2' }]);
+  assert.deepEqual(C.testPoints([{ week: 2, value: 20 }, { week: 6, value: 24, done: true }]).map(p => p.label), ['W2', 'W6']);
+  assert.deepEqual(C.testPoints([{ week: 2, value: 20, date: day(3) }, { value: 24, done: day(9) }]).map(p => [p.date, p.label]), [[day(3), day(3)], [day(9), day(9)]]);
+  assert.deepEqual(C.testPoints(null), []);
 });
 
 test('climbLoad is RPE × minutes and ignores sessions without RPE', () => {

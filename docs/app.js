@@ -672,7 +672,7 @@ function lineSvg(W, H, xs, series, opt = {}) {
   const X = i => L + (xs.length === 1 ? iw / 2 : hasBars ? (i + .5) / xs.length * iw : i / (xs.length - 1) * iw), Y = v => opt.inv ? T + (v - lo) / (hi - lo) * ih : T + ih - (v - lo) / (hi - lo) * ih;
   let g = niceTicks(lo, hi).map(v => `<line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="${L - 6}" y="${Y(v) + 4}" fill="var(--faint)" font-size="11" text-anchor="end">${esc(opt.fmt ? opt.fmt(v) : v)}</text>`).join('');
   const nl = W < 520 ? 3 : 5;
-  for (let k = 0; k < nl; k++) { const i = Math.round(k / (nl - 1) * (xs.length - 1)); g += `<text x="${X(i)}" y="${H - 4}" fill="var(--faint)" font-size="11" text-anchor="${k === 0 ? 'start' : k === nl - 1 ? 'end' : 'middle'}">${esc(fd(xs[i], { day: 'numeric', month: 'short' }))}</text>`; }
+  for (let k = 0; k < nl; k++) { const i = Math.round(k / (nl - 1) * (xs.length - 1)); g += `<text x="${X(i)}" y="${H - 4}" fill="var(--faint)" font-size="11" text-anchor="${k === 0 ? 'start' : k === nl - 1 ? 'end' : 'middle'}">${esc(opt.xl ? opt.xl[i] : fd(xs[i], { day: 'numeric', month: 'short' }))}</text>`; }
   for (const s of series) {
     if (!s.vals && !isNum(s.flat)) continue; // e.g. a baseline the coach has not set
     if (s.lo) { // a band between s.lo and s.vals; a zero-height band still shows as a line
@@ -1223,7 +1223,8 @@ function scrTrends() {
   charts.push(['cGradeB', (W, H) => lineSvg(W, H, wx, [{ l: 'Boulder', f: v => gradeTxt(v, true), vals: gB, color: 'var(--climb)', dots: true, w: 2.5, end: 'dot' }, { l: 'Goal', f: v => gradeTxt(v, true), flat: goalN, color: 'var(--faint)', fl: goal ? `Goal ${goal}` : '' }], { fmt: v => Math.abs(v - Math.round(v)) < .01 ? gradeTxt(v, true) : '', ...wo })]);
   charts.push(['cGradeR', (W, H) => lineSvg(W, H, wx, [{ l: 'Route', f: v => gradeTxt(v, false), vals: gR, color: 'var(--yellow)', dots: true, w: 2.5, end: 'dot' }], { fmt: v => Math.abs(v - Math.round(v)) < .01 ? gradeTxt(v, false) : '', ...wo })]);
   charts.push(['cClimbLoad', (W, H) => lineSvg(W, H, wx, [{ l: 'Load', f: v => String(Math.round(v)), vals: cl, color: 'var(--climb)', bars: true }], { zero: true, fmt: v => String(Math.round(v)), ...wo })]);
-  const curW = wks[wks.length - 1], topNow = curW ? wkTop(curW, true) : null, clNow = curW ? cl[cl.length - 1] : null;
+  // "This week" is the week whose dates contain today, never just the last week in the list.
+  const ci = wks.findIndex(w => w.start <= t && t <= w.end), topNow = ci >= 0 ? wkTop(wks[ci], true) : null, clNow = ci >= 0 ? cl[ci] : null;
 
   // 3. consistency: weekly % of planned minutes done. Running: easy-session HR against the cap
   const adh = wks.map(w => { if (w.pre) return null; const ss = sesIn(w.start, w.end), p = ss.reduce((x, s) => x + (isNum(s.planned_min) && (s.date < t || (s.date === t && s.status !== "planned")) ? s.planned_min : 0), 0); return p ? Math.min(150, ss.reduce((x, s) => x + doneMin(s), 0) / p * 100) : null; });
@@ -1319,8 +1320,11 @@ function scrTests() {
   const types = [...new Set(T.map(x => x.test))];
   const cur = curWeekNo();
   const html = types.map((ty, k) => {
-    const rows = testsOf(ty), num = rows.filter(x => isNum(x.value) && pd(tDate(x))), unit = num.find(x => x.unit)?.unit || '';
-    if (num.length >= 2) charts.push(['cTest' + k, (W, H) => lineSvg(W, H, num.map(tDate), [{ l: ty, f: v => `${r1(v)}${unit ? ' ' + unit : ''}`, vals: num.map(x => x.value), color: sc(testSport(ty)), dots: true, w: 2.5, end: true }], { fmt: v => r1(v), dd: num.map(() => 'test:' + ty) })]);
+    // Undated results are placed by week label or by order, so two numeric results always make a chart.
+    const rows = testsOf(ty), num = rows.filter(x => isNum(x.value)), unit = num.find(x => x.unit)?.unit || '', tp = Calc.testPoints(rows);
+    const dated = tp.every(p => p.date), xl = tp.map(p => p.date ? fd(p.date, { day: 'numeric', month: 'short' }) : p.label);
+    const topt = dated ? {} : { xl, titles: tp.map(p => p.date ? fd(p.date, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }) : p.label) };
+    if (tp.length >= 2) charts.push(['cTest' + k, (W, H) => lineSvg(W, H, tp.map(p => p.date || p.label), [{ l: ty, f: v => `${r1(v)}${unit ? ' ' + unit : ''}`, vals: tp.map(p => p.value), color: sc(testSport(ty)), dots: true, w: 2.5, end: true }], { fmt: v => r1(v), dd: tp.map(() => 'test:' + ty), ...topt })]);
     return `<h2>${esc(ty)}</h2>${num.length >= 2 ? chartBox('cTest' + k, esc(ty), esc(tRes(num[num.length - 1])), '', 'test:' + ty) : ''}
     <table><thead><tr><th>When</th><th>Status</th><th>Result</th></tr></thead><tbody>${rows.map(x => `<tr${ddA('test:' + ty)}><td style="white-space:nowrap">${isNum(x.week) ? `W${esc(x.week)}` : esc(fd(tDate(x), { day: 'numeric', month: 'short' }))}</td><td>${tDone(x) ? `<span class="pill s-done">Done${pd(tDate(x)) ? ' ' + esc(fd(tDate(x), { day: 'numeric', month: 'short' })) : ''}</span>` : `<span class="pill ${isNum(x.week) && x.week < cur ? 's-skipped' : 's-planned'}">${isNum(x.week) && x.week < cur ? 'Not done' : 'Planned'}</span>`}</td><td>${tRes(x) ? esc(tRes(x)) : ND}</td></tr>`).join('')}</tbody></table>`; }).join('');
   return `<p style="margin:0"><a class="sub" href="#plan" style="color:var(--tint);text-decoration:none">‹ Plan</a></p><h1>Zones and tests</h1>
@@ -1388,16 +1392,25 @@ function zrow([k, v]) {
   if (typeof v === 'object' && !Array.isArray(v)) return `<div style="margin-top:10px"><div class="k">${esc(zlbl(k))}</div>${Object.entries(v).map(([a, b]) => `<div class="mini"><span class="tt">${esc(zlbl(a))}</span><span class="mm">${zfmt(b)}</span></div>`).join('')}</div>`;
   return `<div style="margin-top:10px"><div class="k">${esc(zlbl(k))}</div><div class="v" style="font-size:26px">${k === 'css_s_per_100' && isNum(v) ? esc(mss(v)) + '<small>/100m</small>' : zfmt(v)}</div></div>`;
 }
-// Weeks for volume charts: plan weeks, plus calendar weeks (Sunday start) before the plan.
+// Weeks for weekly charts: plan weeks, and calendar weeks (Sunday start, marked pre) wherever no plan week covers
+// the range: before the plan, after it ends, or with no plan weeks at all. Calendar weeks are cut at plan weeks.
 function volWeeks(from, t) {
-  const wks = D.weeks.filter(w => w.end >= from && w.start <= t).map(w => ({ ...w }));
-  const p0 = D.weeks[0]?.start || D.plan?.start_date || t;
-  if (from < p0) {
-    const pre = []; let s = pd(from); s = addD(s, -s.getDay());
-    for (; ymd(s) < p0 && ymd(s) <= t; s = addD(s, 7)) { const e = ymd(addD(s, 6)); pre.push({ start: ymd(s), end: e < p0 ? e : ymd(addD(pd(p0), -1)), pre: true }); }
-    wks.unshift(...pre);
+  const plan = D.weeks.filter(w => pd(w.start) && pd(w.end) && w.end >= from && w.start <= t).map(w => ({ ...w }));
+  const out = [];
+  const fill = (a, b, cut) => { // calendar weeks covering a..b; with cut, the first one starts at a, not on Sunday
+    for (let s = addD(pd(a), -pd(a).getDay()); ymd(s) <= b; s = addD(s, 7)) {
+      const st = cut && ymd(s) < a ? a : ymd(s), e = ymd(addD(s, 6));
+      out.push({ start: st, end: e < b ? e : b, pre: true });
+    }
+  };
+  let next = from, first = true;
+  for (const w of plan) {
+    if (w.start > next) fill(next, ymd(addD(pd(w.start), -1)), !first);
+    out.push(w); first = false;
+    const after = ymd(addD(pd(w.end), 1)); if (after > next) next = after;
   }
-  return wks;
+  if (next <= t) fill(next, ymd(addD(pd(t), 6 - pd(t).getDay())), !first); // through the Saturday of this week
+  return out;
 }
 const wkLabel = w => w.pre ? fd(w.start, { day: 'numeric', month: 'short' }) : 'W' + w.week;
 const wkMin = (w, sp) => sesIn(w.start, w.end).filter(s => !sp || s.sport === sp).reduce((a, s) => a + doneMin(s), 0);
@@ -2010,7 +2023,7 @@ document.querySelectorAll('nav.tabs a').forEach(a => a.addEventListener('click',
 // ---------- app updates ----------
 // GitHub lets phones keep old files for 10 minutes. On open and when coming back to the front,
 // check version.txt; if a newer version is out, refetch the page past the cache and reload once.
-const APP_V = '202612112318';
+const APP_V = '202612112324';
 async function checkUpdate() {
   if (!/^https?:/.test(location.protocol) || recovering || linkErr) return; // a reload would lose the recovery link
   try {

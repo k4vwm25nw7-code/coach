@@ -120,6 +120,11 @@ test('validateDelete rejects bad requests', () => {
   has(validateDelete({ action: 'delete', sessions: [{ date: '2027-01-04', start: 1830 }] }), 'sessions[0].start');
   has(validateDelete({ action: 'delete', sessions: ['2027-01-04'] }), 'sessions[0]: not an object');
   has(validateDelete({ action: 'delete', daily: '2027-01-04' }), 'daily: must be an array');
+  // explicit null is not the same as leaving a field out
+  has(validateDelete({ action: 'delete', daily: null, sessions: [{ date: '2027-01-04' }] }), 'daily: must be an array');
+  has(validateDelete({ action: 'delete', daily: ['2027-01-04'], sessions: null }), 'sessions: must be an array');
+  has(validateDelete({ action: 'delete', sessions: [{ date: '2027-01-04', start: null }] }), 'sessions[0].start');
+  has(validateDelete({ action: 'delete', sessions: [{ date: '2027-01-04', sport: null }] }), 'sessions[0].sport');
   assert.equal(validateDelete(null).length, 1);
   assert.equal(validateDelete([]).length, 1);
 });

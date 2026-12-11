@@ -96,8 +96,10 @@ export function validateDelete(b) {
   const E = [];
   if (!isObj(b)) return ['Body must be a JSON object.'];
   Object.keys(b).filter(k => !['action', 'daily', 'sessions', 'key'].includes(k)).forEach(k => E.push(`${k}: not allowed in a delete.`));
+  // Defaults apply only to omitted fields: an explicit null is an error, not "left out".
+  const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
   ['daily', 'sessions'].forEach(k => {
-    if (b[k] != null && !Array.isArray(b[k])) E.push(`${k}: must be an array.`);
+    if (has(b, k) && !Array.isArray(b[k])) E.push(`${k}: must be an array.`);
     else if (arr(b[k]).length > MAX_DELETE) E.push(`${k}: at most ${MAX_DELETE} items.`);
   });
   if (!arr(b.daily).length && !arr(b.sessions).length) E.push('Nothing to delete: give daily dates or sessions.');
@@ -106,8 +108,8 @@ export function validateDelete(b) {
     if (!isObj(s)) return E.push(`sessions[${i}]: not an object.`);
     Object.keys(s).filter(k => !['date', 'start', 'sport'].includes(k)).forEach(k => E.push(`sessions[${i}].${k}: not allowed.`));
     if (!isDate(s.date)) E.push(`sessions[${i}].date: YYYY-MM-DD required.`);
-    if (s.start != null && typeof s.start !== 'string') E.push(`sessions[${i}].start: text, or leave it out.`);
-    if (s.sport != null && s.sport !== '' && !SPORTS.includes(s.sport)) E.push(`sessions[${i}].sport: "${s.sport}" is not one of ${SPORTS.join('|')}.`);
+    if (has(s, 'start') && typeof s.start !== 'string') E.push(`sessions[${i}].start: text, or leave it out.`);
+    if (has(s, 'sport') && s.sport !== '' && !SPORTS.includes(s.sport)) E.push(`sessions[${i}].sport: "${s.sport}" is not one of ${SPORTS.join('|')}.`);
   });
   return E;
 }

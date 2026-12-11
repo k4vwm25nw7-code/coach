@@ -38,34 +38,40 @@
     if (utc(from) == null || utc(date) == null || !isNum(rate[0]) || !isNum(rate[1])) return null;
     let anchor = isNum(nut.start_weight_kg) ? nut.start_weight_kg : null;
     if (anchor == null) {
-      const before = arr(pts).filter(p => isNum(p.v) && p.date < from);
+      const before = arr(pts).filter(p => isNum(p.v) && utc(p.date) != null && p.date < from);
       if (!before.length) return null;
-      const end = before[before.length - 1].date;
-      anchor = avg(before.filter(p => daysBetween(p.date, end) < 7).map(p => p.v));
+      // The 7 days ending the day before bulk_from; only when that window is empty, the 7 days ending on the last weigh-in.
+      const win = end => before.filter(p => p.date <= end && daysBetween(p.date, end) < 7).map(p => p.v);
+      const dayBefore = new Date(utc(from) - 864e5).toISOString().slice(0, 10), w = win(dayBefore);
+      anchor = avg(w.length ? w : win(before.reduce((m, p) => p.date > m ? p.date : m, '')));
     }
     const m = Math.max(0, daysBetween(from, date)) / MONTH;
     return { lo: anchor + rate[0] * m, hi: anchor + rate[1] * m, anchor };
   }
 
   // Averages over the days that have the value logged. days: daily items.
+  // A day counts as logged only with recorded intake (kcal_in or protein_g) or meals; targets alone do not count.
+  const logged = x => x && typeof x === 'object' && (isNum(x.kcal_in) || isNum(x.protein_g) || arr(x.meals).length > 0);
   function weekNutrition(days) {
-    const n = arr(days).map(x => x && x.nutrition).filter(x => x && typeof x === 'object');
+    const n = arr(days).map(x => x && x.nutrition).filter(logged);
     return { kcal: avg(n.map(x => x.kcal_in)), protein: avg(n.map(x => x.protein_g)), days: n.length };
   }
 
   // One row per slot (session.slot) or, without one, per sport. Every session counts as planned; only done ones as done.
   // slotMinutes (the week's slot_minutes) adds the target minutes for rows whose key matches.
   function weekPlanVsDone(sessions, slotMinutes) {
-    const rows = {}, sm = slotMinutes && typeof slotMinutes === 'object' ? slotMinutes : {};
+    const rows = new Map(), sm = slotMinutes && typeof slotMinutes === 'object' ? slotMinutes : {};
+    const target = k => Object.prototype.hasOwnProperty.call(sm, k) && isNum(sm[k]) ? sm[k] : null;
     for (const s of arr(sessions)) {
       if (!s) continue;
-      const key = s.slot || s.sport || 'other';
-      const r = rows[key] = rows[key] || { key, sport: s.sport || null, planned: 0, done: 0, pmin: 0, dmin: 0, target: isNum(sm[key]) ? sm[key] : null };
+      const key = String(s.slot || s.sport || 'other');
+      if (!rows.has(key)) rows.set(key, { key, sport: s.sport || null, planned: 0, done: 0, pmin: 0, dmin: 0, target: target(key) });
+      const r = rows.get(key);
       r.planned++;
       r.pmin += isNum(s.planned_min) ? s.planned_min : 0;
       if (s.status === 'done') { r.done++; r.dmin += isNum(s.actual && s.actual.min) ? s.actual.min : isNum(s.planned_min) ? s.planned_min : 0; }
     }
-    return Object.values(rows);
+    return [...rows.values()];
   }
 
   // Zone-2 minutes of one run: actual.z2_min; else the laps whose avg HR is in z2 (z2: [lo, hi], else up to cap);
@@ -79,18 +85,28 @@
     return isNum(cap) && isNum(a.avg_hr) && isNum(a.min) && a.avg_hr <= cap ? a.min : 0;
   }
 
-  // Done runs: count, minutes, zone-2 minutes and the time-weighted average HR.
+  // Done runs: count (by status, synced or not), and from synced data only: minutes, zone-2 minutes, time-weighted average HR.
   function weekRun(sessions, cap, z2) {
-    const runs = arr(sessions).filter(s => s && s.sport === 'run' && s.status === 'done' && s.actual);
+    const runs = arr(sessions).filter(s => s && s.sport === 'run' && s.status === 'done');
+    const synced = runs.filter(s => s.actual && typeof s.actual === 'object');
     let n = 0, d = 0;
-    for (const s of runs) if (isNum(s.actual.avg_hr) && isNum(s.actual.min) && s.actual.min > 0) { n += s.actual.avg_hr * s.actual.min; d += s.actual.min; }
-    return { runs: runs.length, min: runs.reduce((x, s) => x + (isNum(s.actual.min) ? s.actual.min : 0), 0), z2: runs.reduce((x, s) => x + zone2Min(s, cap, z2), 0), hr: d ? n / d : null };
+    for (const s of synced) if (isNum(s.actual.avg_hr) && isNum(s.actual.min) && s.actual.min > 0) { n += s.actual.avg_hr * s.actual.min; d += s.actual.min; }
+    return { runs: runs.length, min: synced.reduce((x, s) => x + (isNum(s.actual.min) ? s.actual.min : 0), 0), z2: synced.reduce((x, s) => x + zone2Min(s, cap, z2), 0), hr: d ? n / d : null };
   }
 
   // Climbing load: RPE × minutes summed over done climbing sessions that have both. null when none has.
   function climbLoad(sessions) {
     const ok = arr(sessions).filter(s => s && s.sport === 'climb' && s.status === 'done' && s.actual && isNum(s.actual.rpe) && isNum(s.actual.min));
     return ok.length ? ok.reduce((x, s) => x + s.actual.rpe * s.actual.min, 0) : null;
+  }
+
+  // Chart points for one test: every result with a numeric value, in the given order. Each point has its date
+  // (date, else done, when YYYY-MM-DD) and a label: the date, else the week ("W3"), else its position ("#2").
+  function testPoints(rows) {
+    return arr(rows).filter(r => r && isNum(r.value)).map((r, i) => {
+      const date = utc(r.date) != null ? r.date : utc(r.done) != null ? r.done : null;
+      return { value: r.value, date, label: date || (isNum(r.week) ? 'W' + r.week : '#' + (i + 1)) };
+    });
   }
 
   // paused until paused_until, gradual until reentry_until, then active. An explicit status wins. null without data.
@@ -102,5 +118,5 @@
     return utc(c.paused_until) != null || utc(c.reentry_until) != null ? { status: 'active', until: null } : null;
   }
 
-  return { movingAvg, rateKgPerWeek, targetBand, weekNutrition, weekPlanVsDone, zone2Min, weekRun, climbLoad, calisthenicsStatus, daysBetween };
+  return { movingAvg, rateKgPerWeek, targetBand, weekNutrition, weekPlanVsDone, zone2Min, weekRun, climbLoad, testPoints, calisthenicsStatus, daysBetween };
 });
