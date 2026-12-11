@@ -1,65 +1,66 @@
 # Coach: data API for the AI coach
 
-The dashboard reads its data from a Google Sheet through a Google Apps Script web app. You write to the same web app. Claude is not involved.
+The dashboard reads its data from a Supabase database. You read and write it through one HTTPS endpoint (a Supabase Edge Function).
 
 ## Endpoint
 
 ```
-POST https://script.google.com/macros/s/<DEPLOYMENT_ID>/exec
-Content-Type: text/plain;charset=utf-8      (application/json also works)
+POST https://xkppkbvjpaxaoskpqkyy.supabase.co/functions/v1/coach-api
+Authorization: Bearer <WRITE_KEY>
+Content-Type: application/json
 ```
 
-- The athlete gives you the exact URL and the write key directly.
-- Apps Script answers with a 302 redirect to `script.googleusercontent.com`. Follow it with a GET, which is what browsers and most HTTP clients do by default (curl: `-L`, and do NOT add `-X POST`, which would re-POST to the redirect and get a "page not found" HTML page). The JSON answer comes from that redirected GET.
-- The write key goes in the JSON body, field `key`. Apps Script cannot read request headers, so a header won't work.
-- Never put the key in the URL.
+- The athlete gives you the write key directly. Never put it in a URL and never show it back.
+- The key goes in the `Authorization: Bearer` header. For older clients the JSON body field `key` also works; prefer the header.
+- Only POST is accepted (OPTIONS is answered for CORS). The answer is JSON, with a real HTTP status.
 
 ## Write: full update (after each session or each morning)
 
 ```json
-{ "action": "write", "key": "<WRITE_KEY>", "mode": "full", "data": { ...the whole coach_data.json, same schema... } }
+{ "action": "write", "mode": "full", "data": { ...the whole coach_data.json, same schema... } }
 ```
 
-- **Meta:** everything except `sessions` and `daily` is replaced. The previous meta is kept in the `history` tab (last 30).
+- **Meta:** everything except `sessions` and `daily` is replaced. The previous meta is kept in the `meta_history` table (last 30).
 - **Sessions:** from the earliest `date` in `data.sessions` onward, your list replaces what is stored. A planned session you drop disappears, and history before that date is kept. An empty `sessions` array leaves sessions untouched.
 - **Daily:** merged by `date`. Yours wins for any date you send, and other days are kept.
+- A session listed twice in one request (same `date + start + sport`) is stored once: the last one wins.
 
 ## Write: merge (corrections and extra history)
 
 ```json
-{ "action": "write", "key": "<WRITE_KEY>", "mode": "merge", "data": { "sessions": [], "daily": [], "tests": [], "updated": "..." } }
+{ "action": "write", "mode": "merge", "data": { "sessions": [], "daily": [], "tests": [], "updated": "..." } }
 ```
 
-- `sessions` are upserted by `date + start + sport`, `daily` by `date`, and `tests` by `test + week`.
+- `sessions` are upserted by `date + start + sport`, `daily` by `date`, and `tests` by `test + week`. A test with no `week` counts as having an empty week, so it merges with `week: ""`.
 - Nothing is removed. All fields are optional.
 
 ## Read and ping
 
-- `{ "action": "read", "key": "<WRITE_KEY>" }` → `{ "ok": true, "data": {...all data...}, "updates": [last 10 writes] }`
+- `{ "action": "read" }` (with the Bearer key) → `{ "ok": true, "data": {...all data...}, "updates": [last 10 writes] }`
 - `{ "action": "ping" }` → `{ "ok": true, "service": "coach", "time": "..." }`
 
 ## Responses
 
-The HTTP status is always 200, so check `ok` in the body.
+The HTTP status says how it went, and the body always has `ok`.
 
-- **Success:** `{ "ok": true, "mode": "full", "updated": "...", "sessions": <total stored>, "daily": <total stored>, "received": { "sessions": n, "daily": n } }`
+- **Success (200):** `{ "ok": true, "mode": "full", "updated": "...", "sessions": <total stored>, "daily": <total stored>, "received": { "sessions": n, "daily": n } }`
 - **Error:** `{ "ok": false, "error": "<code>", "details": ["reason", ...] }`
 
-| error | meaning |
-|---|---|
-| `unauthorized` | wrong or missing key |
-| `invalid` | schema problem; `details` lists up to 40. Nothing was written |
-| `bad_json`, `bad_action`, `bad_mode` | malformed request |
-| `busy` | another write is running; retry in a few seconds |
-| `too_large` | body over 5 MB |
-| `server_error` | unexpected failure; retry once, then tell the athlete |
+| status | error | meaning |
+|---|---|---|
+| 401 | `unauthorized` | wrong or missing key |
+| 400 | `invalid` | schema problem; `details` lists up to 40. Nothing was written |
+| 400 | `bad_json`, `bad_action`, `bad_mode` | malformed request |
+| 405 | `bad_method` | not a POST |
+| 413 | `too_large` | body over 5 MB |
+| 500 | `server_error` | unexpected failure; retry once, then tell the athlete |
 
-A failed write changes nothing.
+A failed write changes nothing. Writes for the same athlete wait for each other, so there is no "busy" error.
 
-## Validation (same rules as before)
+## Validation
 
-- **`full` mode** requires `updated` (an ISO datetime) and a `plan` object.
-- **Dates** are `YYYY-MM-DD`. A `daily` date may appear only once per request.
+- **`full` mode** requires `updated` (an ISO datetime) and a `plan` object. In `merge` mode `updated` is optional, but if given it must be a string.
+- **Dates** are real calendar days as `YYYY-MM-DD`. A `daily` date may appear only once per request.
 - **`sport`:** `run|climb|strength|mobility`.
 - **`status`:** `planned|done|skipped|moved`.
 - **`readiness_flag`:** `green|yellow|red` or null.
@@ -255,10 +256,12 @@ Estimate these from the meals and add them to the same `nutrition` object. The a
 
 - **Body:** up to 5 MB. A full coach_data.json is about 35 KB today.
 - **Item:** one session or daily item can be at most 45,000 characters.
-- **Speed:** a write takes about 2–6 seconds. Writes are serialised, so send one at a time.
+- **Speed:** a write takes about a second. Writes for the same athlete are serialised, so send one at a time.
 
 ## Example
 
 ```bash
-curl -sL "$APP_URL" -H 'Content-Type: text/plain;charset=utf-8' --data-binary @payload.json
+curl -s https://xkppkbvjpaxaoskpqkyy.supabase.co/functions/v1/coach-api \
+  -H "Authorization: Bearer $WRITE_KEY" -H 'Content-Type: application/json' \
+  --data-binary '{"action":"write","mode":"full","data":'"$(cat payload.json)"'}'
 ```

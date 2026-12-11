@@ -62,7 +62,6 @@ const HEAT = {
 
 // ---------- state ----------
 let D = null, SRC = 'loading', NOTE = '', UPD = [];
-const API = window.APP_API || ''; // the Apps Script web-app URL, set in config.js
 let weekSel = null, planOpen = null, range = '12w';
 const ROs = [];
 
@@ -463,7 +462,7 @@ function scrToday() {
   const b = D.baselines || {};
   const mx = (l, v, sub, dd) => `<div${ddA(dd)}><small>${l}</small><b>${v ?? '—'}</b><span>${sub || '&nbsp;'}</span></div>`;
   const hrvD = isNum(m.hrv_overnight_ms) && isNum(m.hrv_7d_ms) ? Math.round(m.hrv_overnight_ms - m.hrv_7d_ms) : null;
-  return `<div class="rf"><div><h1>Today</h1><p class="h1s">${esc(fd(t, { weekday: 'long', day: 'numeric', month: 'long' }))}</p></div>${API ? refreshBtn() : ''}</div>
+  return `<div class="rf"><div><h1>Today</h1><p class="h1s">${esc(fd(t, { weekday: 'long', day: 'numeric', month: 'long' }))}</p></div>${hasSess() ? refreshBtn() : ''}</div>
   <section class="card rd">
     <div class="rt"${ddA('m:training_readiness')}><div class="ring" style="--p:${isNum(m.training_readiness) ? m.training_readiness : fl !== 'none' ? 100 : 0};--c:${fcol}"><b${!isNum(m.training_readiness) && fl !== 'none' ? ` style="color:${fcol}"` : ''}>${isNum(m.training_readiness) ? esc(m.training_readiness) : { green: '✓', yellow: '!', red: '!', none: '—' }[fl]}</b></div>
       <div><div class="rl">${ftxt}</div><div class="rs2">${m.training_status ? esc(cap1(String(m.training_status).toLowerCase())) : !dy && ld ? `Last Garmin sync ${esc(fd(ld.date))}` : 'Readiness'}</div></div></div>
@@ -1177,9 +1176,9 @@ function scrLog() {
   ${L.length ? `<ol class="log">${L.map(x => `<li><time>${esc(fd(x.date, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }))}</time><p>${esc(x.change || '')}</p></li>`).join('')}</ol>` : '<div class="empty">No plan changes logged yet.</div>'}
   <h2>Data</h2>
   <div class="card">
-    <div class="k">Source</div><div>${SRC === 'api' ? 'Google Sheet' : SRC === 'cache' ? 'Saved copy on this phone (offline)' : SRC === 'sample' ? 'Sample data (nothing from the coach yet)' : 'Loading'}</div>
+    <div class="k">Source</div><div>${SRC === 'api' ? 'Coach database' : SRC === 'cache' ? 'Saved copy on this phone (offline)' : SRC === 'sample' ? 'Sample data (nothing from the coach yet)' : 'Loading'}</div>
     <div class="k" style="margin-top:8px">Coach last updated</div><div>${upd && !isNaN(upd) ? esc(upd.toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })) : ND}</div>
-    ${API ? `${UPD.length ? `<div class="k" style="margin-top:8px">Recent updates</div><div class="sub">${UPD.slice(0, 8).map(u => esc(new Date(u.received_at).toLocaleString('en-GB', { dateStyle: 'short', timeStyle: 'short' })) + ` · ${esc(u.mode)} · ${esc(u.sessions)} sessions, ${esc(u.daily)} days`).join('<br>')}</div>` : ''}
+    ${hasSess() ? `${UPD.length ? `<div class="k" style="margin-top:8px">Recent updates</div><div class="sub">${UPD.slice(0, 8).map(u => esc(new Date(u.received_at).toLocaleString('en-GB', { dateStyle: 'short', timeStyle: 'short' })) + ` · ${esc(u.mode)} · ${esc(u.sessions)} sessions, ${esc(u.daily)} days`).join('<br>')}</div>` : ''}
     <p style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px"><button class="btn ghost" id="reload">Refresh now</button><button class="btn ghost" id="logout">Sign out</button></p>` : ''}
     <details><summary>Copy current data as JSON</summary><p><button class="btn ghost" id="cpy">Copy to clipboard</button> <span class="msg" id="cpyMsg"></span></p></details>
   </div>`;
@@ -1607,7 +1606,7 @@ function scrFood() {
 const ROUTES = { food: scrFood, today: scrToday, week: scrWeek, plan: scrPlan, trends: scrTrends, tests: scrTests, log: scrLog };
 function route() { const h = location.hash.slice(1); return ROUTES[h] ? h : 'today'; }
 function render() {
-  if (!D) return;
+  if (!D || SRC === 'login') return; // the sign-in form stays up until sign-in or "Back to sample data"
   ROs.forEach(r => r.disconnect()); ROs.length = 0; charts.length = 0;
   header();
   const r = route();
@@ -1616,7 +1615,7 @@ function render() {
   const keep = { open: [...document.querySelectorAll('details')].map(d => d.open) };
   let html;
   try { html = ROUTES[r](); } catch (e) { console.error(e); html = `<div class="empty">This screen could not be drawn from the current data.<br><span class="sub">${esc(e.message)}</span></div>`; }
-  $('#app').innerHTML = (NOTE ? `<div class="banner">${esc(NOTE)}</div>` : '') + html;
+  $('#app').innerHTML = (NOTE ? `<div class="banner">${esc(NOTE)}${SRC === 'sample' && CONFIGURED && !hasSess() ? ' <button class="btn ghost" id="signin" style="margin-top:8px">Sign in</button>' : ''}</div>` : '') + html;
   if (r === 'log' && keep.open.length) { document.querySelectorAll('details').forEach((d, i) => d.open = !!keep.open[i]); }
   mount(charts, ROs, $('#app'));
   ensureWx();
@@ -1645,18 +1644,28 @@ document.addEventListener('click', async e => {
   else if (t.dataset.goweek) { pendingWeek = +t.dataset.goweek; location.hash = 'week'; }
   else if (t.dataset.range) { range = t.dataset.range; render(); }
   else if (t.id === 'cpy') {
-    // Full export (all history), used to seed the Google Sheet. If the clipboard is blocked, show it to select by hand.
+    // Full export (all history), for backups and moving data. If the clipboard is blocked, show it to select by hand.
     const txt = JSON.stringify(D), n = `${D.sessions.length} sessions, ${D.daily.length} days`;
     try { await navigator.clipboard.writeText(txt); $('#cpyMsg').textContent = `Copied: ${n}.`; }
     catch { $('#cpyMsg').innerHTML = `Copy was blocked here. Select all the text below and copy it (${esc(n)}):<textarea id="cpyTxt" readonly spellcheck="false" style="min-height:120px;margin-top:8px"></textarea>`; const a = $('#cpyTxt'); a.value = txt; a.focus(); a.select(); }
   }
 });
 
-// ---------- standalone site: data from the Google Sheet (Apps Script) behind a read password ----------
-const PWK = 'im_pw', CK = 'im_cache', CKT = 'im_cache_at';
-let lastLoad = 0, loading = false, inflight = null;
+// ---------- standalone site: data from Supabase, read with the signed-in user (row level security) ----------
+const SB_URL = window.SUPABASE_URL || '', SB_KEY = window.SUPABASE_ANON_KEY || '';
+const CONFIGURED = !!(SB_URL && SB_KEY);
+const SB_JS = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/+esm'; // pinned; loaded only when configured
+const CK = 'im_cache', CKT = 'im_cache_at';
+const SAMPLE_NOTE = CONFIGURED ? 'Sample data. Sign in to see your own training.' : 'Sample data: set SUPABASE_URL and SUPABASE_ANON_KEY in config.js to see your own training.';
+let sb = null, lastLoad = 0, loading = false, inflight = null, loadGen = 0, loadAc = null;
+// supabase-js keeps the session in localStorage under sb-<project>-auth-token; "have a session" means that key exists.
+const hasSess = () => Object.keys(localStorage).some(k => /^sb-.+-auth-token$/.test(k));
+async function getSb() {
+  if (!sb) { const { createClient } = await import(SB_JS); sb = createClient(SB_URL, SB_KEY); }
+  return sb;
+}
 const sinceTxt = t => { const s = Math.round((Date.now() - t) / 1000); return s < 45 ? 'just now' : s < 3600 ? `${Math.round(s / 60)} min ago` : new Date(t).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }); };
-// Refresh button on the Today screen: pulls the latest from the Sheet and says when it last did.
+// Refresh button on the Today screen: pulls the latest data and says when it last did.
 function refreshBtn() {
   const c = localStorage.getItem(CKT), at = lastLoad || (c ? Date.parse(c) : 0);
   return `<button class="rfb${loading ? ' on' : ''}" id="todayRefresh" aria-label="Refresh data"${loading ? ' disabled' : ''}><span class="ic">↻</span><span class="tx">${loading ? 'Refreshing…' : at ? 'Updated ' + esc(sinceTxt(at)) : 'Refresh'}</span></button>`;
@@ -1679,53 +1688,90 @@ async function todayRefresh() {
 function showLogin(msg) {
   SRC = 'login'; NOTE = '';
   $('#tWeek').textContent = ''; $('#tCd').textContent = '';
+  const field = 'width:100%;margin:8px 0 12px;min-height:46px;border-radius:12px;border:1px solid var(--line);background:var(--panel2);color:var(--ink);padding:0 12px;font-size:16px';
   $('#app').innerHTML = `<h1>Sign in</h1><form id="login" class="card" autocomplete="on">
+    <label class="k" for="em">Email</label>
+    <input id="em" name="email" type="email" autocomplete="username" required style="${field}">
     <label class="k" for="pw">Password</label>
-    <input id="pw" name="password" type="password" autocomplete="current-password" required style="width:100%;margin:8px 0 12px;min-height:46px;border-radius:12px;border:1px solid var(--line);background:var(--panel2);color:var(--ink);padding:0 12px;font-size:16px">
+    <input id="pw" name="password" type="password" autocomplete="current-password" required style="${field}">
     <button class="btn" type="submit" style="width:100%">Open dashboard</button>
     <div class="msg err" role="status">${esc(msg || '')}</div></form>
-    <p class="sub">The password stays on this phone. Your training data is never stored in this site's code.</p>`;
-  $('#pw').focus();
+    <p class="sub">Your training data is private to your account and is never stored in this site's code.</p>
+    <p><button class="btn ghost" id="useSample">Back to sample data</button></p>`;
+  $('#em').focus();
 }
 function apiLoad(quiet) {
   if (inflight) { if (!quiet) inflight.loud = true; return inflight; }
   const p = apiLoad1(quiet).finally(() => { inflight = null; });
   inflight = p; return p;
 }
+// Reads every row of a query, 1000 at a time (the API returns at most 1000 per request).
+async function readAll(make, signal) {
+  const rows = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await make().range(from, from + 999).abortSignal(signal);
+    if (error) throw error;
+    rows.push(...data);
+    if (data.length < 1000) return rows;
+  }
+}
 async function apiLoad1(quiet) {
-  const pw = localStorage.getItem(PWK);
-  if (!pw) return showLogin();
   loading = true;
   // Give up after 25 s so a stalled connection never blocks later refreshes.
-  const ac = typeof AbortController !== 'undefined' ? new AbortController() : null, to = ac && setTimeout(() => ac.abort(), 25000);
+  const gen = loadGen, ac = new AbortController(), to = setTimeout(() => ac.abort(), 25000); loadAc = ac;
   try {
-    const r = await fetch(API, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action: 'read', password: pw }), signal: ac?.signal });
-    const j = await r.json();
-    if (!j.ok) {
-      if (j.error === 'unauthorized') { localStorage.removeItem(PWK); localStorage.removeItem(CK); return showLogin('Wrong password.'); }
-      throw new Error((j.details && j.details[0]) || j.error);
-    }
-    lastLoad = Date.now(); UPD = j.updates || [];
-    if (!j.data) return useSample('Connected, but the Sheet has no data yet. Your coach has not written anything yet, so this is sample data.');
-    const same = SRC === 'api' && JSON.stringify(j.data) === localStorage.getItem(CK);
-    D = j.data; norm(); SRC = 'api'; NOTE = '';
-    try { localStorage.setItem(CK, JSON.stringify(j.data)); localStorage.setItem(CKT, new Date().toISOString()); } catch {}
+    const c = await getSb();
+    const { data: { session }, error: authErr } = await c.auth.getSession();
+    if (authErr) throw authErr;
+    if (!session) { loading = false; localStorage.removeItem(CK); localStorage.removeItem(CKT); return useSample(SAMPLE_NOTE); }
+    const [meta, ses, day, upd] = await Promise.all([
+      c.from('coach_meta').select('data').maybeSingle().abortSignal(ac.signal),
+      readAll(() => c.from('sessions').select('item').order('date').order('start').order('sport'), ac.signal),
+      readAll(() => c.from('daily').select('item').order('date'), ac.signal),
+      c.from('updates').select('at, mode, summary').order('id', { ascending: false }).limit(10).abortSignal(ac.signal),
+    ]);
+    if (meta.error) throw meta.error;
+    if (upd.error) throw upd.error;
+    if (gen !== loadGen) return;
+    lastLoad = Date.now();
+    UPD = upd.data.map(u => ({ received_at: u.at, mode: u.mode, sessions: u.summary?.sessions, daily: u.summary?.daily }));
+    if (!meta.data) return useSample('Signed in, but your coach has not written anything yet, so this is sample data.');
+    const data = { ...meta.data.data, sessions: ses.map(r => r.item), daily: day.map(r => r.item) };
+    const txt = JSON.stringify(data), same = SRC === 'api' && txt === localStorage.getItem(CK);
+    D = data; norm(); SRC = 'api'; NOTE = '';
+    try { localStorage.setItem(CK, txt); localStorage.setItem(CKT, new Date().toISOString()); } catch {}
     loading = false;
     if (!same || !quiet || inflight?.loud) render();
   } catch (e) {
     loading = false;
+    if (gen !== loadGen) return;
     const c = localStorage.getItem(CK);
     if (c && SRC !== 'api') { D = JSON.parse(c); norm(); SRC = 'cache'; NOTE = `Can't reach the data right now. Showing the copy saved ${new Date(localStorage.getItem(CKT)).toLocaleString('en-GB', { dateStyle: 'short', timeStyle: 'short' })}.`; render(); }
-    else if (!c) { SRC = 'error'; $('#app').innerHTML = `<div class="empty">Can't load the data.<br><span class="sub">${esc(e.message || e)}</span><br><br><button class="btn ghost" id="reload">Try again</button></div>`; }
-  } finally { loading = false; if (to) clearTimeout(to); }
+    else if (!c) { SRC = 'error'; $('#app').innerHTML = `<div class="empty">Can't load the data.<br><span class="sub">${esc(e.message || e)}</span><br><br><button class="btn ghost" id="reload">Try again</button> <button class="btn ghost" id="logout">Sign out</button></div>`; }
+  } finally { loading = false; clearTimeout(to); }
 }
-if (API) {
-  document.addEventListener('submit', e => { if (e.target.id !== 'login') return; e.preventDefault(); const v = $('#pw').value; if (!v) return; localStorage.setItem(PWK, v); $('#app').innerHTML = '<p class="sub">Loading training data…</p>'; apiLoad(); });
-  document.addEventListener('click', e => {
+if (CONFIGURED) {
+  document.addEventListener('submit', async e => {
+    if (e.target.id !== 'login') return; e.preventDefault();
+    const email = $('#em').value.trim(), password = $('#pw').value; if (!email || !password) return;
+    $('#app').innerHTML = '<p class="sub">Signing in…</p>';
+    try {
+      const { error } = await (await getSb()).auth.signInWithPassword({ email, password });
+      if (error) return showLogin(error.status === 400 ? 'Wrong email or password.' : error.message);
+    } catch (err) { return showLogin(`Can't reach the server: ${err.message || err}`); }
+    $('#app').innerHTML = '<p class="sub">Loading training data…</p>'; apiLoad();
+  });
+  document.addEventListener('click', async e => {
     const b = e.target.closest('button'); if (!b) return;
     if (b.id === 'reload') apiLoad();
     else if (b.id === 'todayRefresh') todayRefresh();
-    else if (b.id === 'logout') { localStorage.removeItem(PWK); localStorage.removeItem(CK); localStorage.removeItem(CKT); D = null; showLogin(); }
+    else if (b.id === 'signin') showLogin();
+    else if (b.id === 'useSample') useSample(SAMPLE_NOTE);
+    else if (b.id === 'logout') {
+      loadGen++; loadAc?.abort(); inflight = null;
+      try { await (await getSb()).auth.signOut({ scope: 'local' }); } catch {}
+      localStorage.removeItem(CK); localStorage.removeItem(CKT); UPD = []; lastLoad = 0; useSample(SAMPLE_NOTE);
+    }
   });
   // Pull down from the top of any screen to refresh (not while a detail sheet is open).
   const PULL = 60; let py = null, pd0 = 0, busy = false;
@@ -1733,7 +1779,7 @@ if (API) {
   const ptrShow = (d, txt, spin, ok) => { ptr.style.transform = `translate(-50%,${Math.min(d, PULL + 20) - 50}px)`; ptr.style.opacity = Math.min(1, d / PULL); ptr.querySelector('.ic').style.transform = spin ? '' : `rotate(${d * 4}deg)`; ptr.classList.toggle('on', !!spin); ptr.classList.toggle('ok', !!ok); ptr.querySelector('.tx').textContent = txt; };
   const ptrHide = () => { ptr.style.transition = 'transform .25s, opacity .25s'; ptr.style.transform = 'translate(-50%,-60px)'; ptr.style.opacity = 0; ptr.classList.remove('on', 'ok'); setTimeout(() => ptr.style.transition = '', 260); };
   const atTop = () => (window.scrollY || document.documentElement.scrollTop || 0) <= 2;
-  document.addEventListener('touchstart', e => { py = (!busy && atTop() && $('#dd').hidden && localStorage.getItem(PWK) && e.touches.length === 1) ? e.touches[0].clientY : null; pd0 = 0; }, { passive: true });
+  document.addEventListener('touchstart', e => { py = (!busy && atTop() && $('#dd').hidden && hasSess() && e.touches.length === 1) ? e.touches[0].clientY : null; pd0 = 0; }, { passive: true });
   document.addEventListener('touchmove', e => { if (py == null) return; pd0 = (e.touches[0].clientY - py) * 0.5; if (pd0 <= 0 || !atTop()) { pd0 = 0; return ptrHide(); } ptrShow(pd0, pd0 >= PULL ? 'Release to refresh' : 'Pull to refresh'); }, { passive: true });
   document.addEventListener('touchcancel', () => { if (py != null) { py = null; ptrHide(); } });
   document.addEventListener('touchend', async () => {
@@ -1744,14 +1790,14 @@ if (API) {
     setTimeout(() => { ptrHide(); busy = false; }, ok ? 900 : 1800);
   });
   // New coach data shows up when the app comes back to the front, and every 10 minutes while open.
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - lastLoad > 60000 && localStorage.getItem(PWK)) apiLoad(true); });
-  setInterval(() => { if (!document.hidden && localStorage.getItem(PWK)) apiLoad(true); }, 600000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - lastLoad > 60000 && hasSess()) apiLoad(true); });
+  setInterval(() => { if (!document.hidden && hasSess()) apiLoad(true); }, 600000);
 }
 
 // ---------- app updates ----------
 // GitHub lets phones keep old files for 10 minutes. On open and when coming back to the front,
 // check version.txt; if a newer version is out, refetch the page past the cache and reload once.
-const APP_V = '202612111907';
+const APP_V = '202612112014';
 async function checkUpdate() {
   if (!/^https?:/.test(location.protocol)) return;
   try {
@@ -1769,7 +1815,9 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) chec
 
 // ---------- load ----------
 (async () => {
-  if (API) { const c = localStorage.getItem(CK); if (c && localStorage.getItem(PWK)) { try { D = JSON.parse(c); norm(); SRC = 'cache'; render(); } catch {} } apiLoad(true); return; }
-  useSample('Sample data: put your Sheet link in config.js (APP_API) to see your own training.');
+  localStorage.removeItem('im_pw'); // the old Google Sheet read password
+  if (CONFIGURED && hasSess()) { const c = localStorage.getItem(CK); if (c) { try { D = JSON.parse(c); norm(); SRC = 'cache'; render(); } catch {} } apiLoad(true); return; }
+  localStorage.removeItem(CK); localStorage.removeItem(CKT);
+  useSample(SAMPLE_NOTE);
 })();
 }
