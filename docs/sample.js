@@ -1,4 +1,4 @@
-// Sample coach_data.json generator. Shown when APP_API is empty or the Sheet is
+// Sample coach_data.json generator. Shown when Supabase is not configured, you are signed out, or the data is
 // unreachable; the page labels it as sample data. Never saved anywhere.
 window.makeSample = function () {
   let seed = 11;
