@@ -1,0 +1,302 @@
+{
+  "updated": "2027-01-04T07:30:00+02:00",
+  "plan": {
+    "name": "Run & Climb",
+    "start_date": "2027-01-03",
+    "horizon_end": "2027-06-26",
+    "race": {
+      "name": "Marathon",
+      "date": "2027-06-25",
+      "distance_km": 42.195,
+      "goal_min": 225
+    }
+  },
+  "current": {
+    "week": 1,
+    "week_start": "2027-01-03",
+    "phase": "base",
+    "recovery_week": false
+  },
+  "phases": [
+    {
+      "id": "base",
+      "name": "Base",
+      "week_from": 1,
+      "week_to": 10,
+      "start": "2027-01-03",
+      "end": "2027-03-13"
+    },
+    {
+      "id": "build",
+      "name": "Build",
+      "week_from": 11,
+      "week_to": 22,
+      "start": "2027-03-14",
+      "end": "2027-06-05"
+    }
+  ],
+  "weeks": [
+    {
+      "week": 1,
+      "start": "2027-01-03",
+      "end": "2027-01-09",
+      "phase": "base",
+      "recovery_week": false,
+      "target_hours": 6.0,
+      "slot_minutes": {
+        "long_run": 75,
+        "easy_run": 45,
+        "quality_run": 50,
+        "climb1": 75,
+        "climb2": 75,
+        "strength_each": 30,
+        "mobility": 20
+      }
+    }
+  ],
+  "zones": {
+    "run": {
+      "lthr_bpm": null,
+      "hr_max_bpm": 190,
+      "easy_cap_bpm": 150,
+      "hr_zones_bpm": {
+        "z1": [
+          100,
+          120
+        ],
+        "z2": [
+          121,
+          140
+        ],
+        "z3": [
+          141,
+          158
+        ],
+        "z4": [
+          159,
+          175
+        ],
+        "z5": [
+          176,
+          190
+        ]
+      },
+      "pace_zones": {
+        "z2": "5:30-6:10 /km",
+        "z4": "4:45-5:00 /km"
+      },
+      "hr_zones_status": "estimate from watch zones until the LTHR test"
+    }
+  },
+  "tests": [
+    {
+      "test": "LTHR",
+      "week": 2,
+      "done": null,
+      "result": null
+    },
+    {
+      "test": "10K",
+      "week": 8,
+      "done": null,
+      "result": null
+    }
+  ],
+  "baselines": {
+    "rhr_28d": 52.0,
+    "hrv_baseline": null,
+    "sleep_hours_7d": 7.1
+  },
+  "coach_log": [
+    {
+      "date": "2027-01-03",
+      "change": "Plan created: 25 weeks to the marathon, 3 runs and 2 climbing sessions a week, strength after climbing."
+    }
+  ],
+  "sessions": [
+    {
+      "date": "2027-01-03",
+      "start": "18:30",
+      "end": "19:45",
+      "sport": "climb",
+      "title": "Bouldering",
+      "status": "done",
+      "planned_min": 75,
+      "description": "Warm-up on easy problems, 40 min limit bouldering, then the strength block.",
+      "workout": {
+        "goal": "Power on limit problems, then antagonist strength",
+        "targets": {
+          "rpe": "8"
+        },
+        "steps": [
+          {
+            "kind": "warmup",
+            "min": 15,
+            "grade": "V0-V2",
+            "text": "Easy problems"
+          },
+          {
+            "kind": "project",
+            "min": 40,
+            "grade": "V4-V5",
+            "text": "Limit problems, full rest between tries",
+            "rest": "3 min"
+          },
+          {
+            "kind": "strength",
+            "text": "Push-ups",
+            "sets": 3,
+            "reps_each": "10"
+          },
+          {
+            "kind": "strength",
+            "text": "Reverse wrist curls (band)",
+            "sets": 2,
+            "reps_each": "15"
+          },
+          {
+            "kind": "strength",
+            "text": "Hanging knee raises",
+            "sets": 3,
+            "reps_each": "8"
+          }
+        ]
+      },
+      "actual": {
+        "min": 78,
+        "avg_hr": 127,
+        "max_hr": 171,
+        "load": 58,
+        "climbs": [
+          {
+            "grade": "V2",
+            "type": "boulder",
+            "result": "flash",
+            "sec": 40,
+            "max_hr": 141,
+            "attempts": 1
+          },
+          {
+            "grade": "V4",
+            "type": "boulder",
+            "result": "send",
+            "sec": 65,
+            "max_hr": 162,
+            "attempts": 3
+          },
+          {
+            "grade": "V5",
+            "type": "boulder",
+            "result": "attempt",
+            "sec": 70,
+            "max_hr": 171,
+            "attempts": 4,
+            "falls": 4,
+            "note": "Crux at the heel hook"
+          }
+        ]
+      },
+      "rpe": 8,
+      "review": {
+        "verdict": "on_target",
+        "score": 8,
+        "headline": "Sent the V4, close on the V5",
+        "summary": "Good power on limit problems with full rest. The strength block was done.",
+        "went_well": [
+          "Patient rests"
+        ],
+        "next_time": [
+          "Try the V5 crux in isolation first"
+        ]
+      }
+    },
+    {
+      "date": "2027-01-05",
+      "start": "07:00",
+      "end": "07:45",
+      "sport": "run",
+      "title": "Easy run 45",
+      "status": "planned",
+      "planned_min": 45,
+      "description": "Easy run with 4 strides at the end.",
+      "workout": {
+        "goal": "Aerobic base",
+        "targets": {
+          "distance_km": 7.5
+        },
+        "steps": [
+          {
+            "kind": "work",
+            "min": 41,
+            "zone": "Z2",
+            "hr_bpm": [
+              121,
+              150
+            ],
+            "pace": "5:30-6:10 /km",
+            "text": "Easy"
+          },
+          {
+            "kind": "work",
+            "reps": 4,
+            "sec": 20,
+            "rest_sec": 60,
+            "rest": "60 s walk",
+            "text": "Strides"
+          }
+        ]
+      },
+      "actual": null
+    }
+  ],
+  "daily": [
+    {
+      "date": "2027-01-04",
+      "sleep_score": 81,
+      "sleep_hours": 7.4,
+      "bedtime": "23:20",
+      "wake_time": "06:45",
+      "rhr_bpm": 51,
+      "hrv_overnight_ms": 52,
+      "hrv_7d_ms": 50,
+      "hrv_status": "Balanced",
+      "training_readiness": 68,
+      "body_battery_charged": 62,
+      "training_status": "Productive",
+      "readiness_flag": "green",
+      "note": "Green morning: all markers at baseline. Session as planned.",
+      "nutrition": {
+        "kcal_in": 2550,
+        "kcal_out": 2600,
+        "kcal_active": 650,
+        "kcal_bmr": 1950,
+        "balance_kcal": -50,
+        "status": "balanced",
+        "protein_g": 140,
+        "carbs_g": 300,
+        "fat_g": 80,
+        "targets": {
+          "balance_kcal": 0,
+          "protein_g": 150,
+          "carbs_g": 330,
+          "fat_g": 80
+        },
+        "meals": [
+          {
+            "name": "Breakfast",
+            "time": "08:00",
+            "items": [
+              "oats",
+              "yogurt",
+              "banana"
+            ],
+            "kcal": 520,
+            "protein_g": 25
+          }
+        ],
+        "estimated": true,
+        "note": "Balanced day. Add a protein snack after training."
+      }
+    }
+  ]
+}
