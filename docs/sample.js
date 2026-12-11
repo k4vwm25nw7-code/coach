@@ -1,5 +1,5 @@
-// Sample coach_data.json generator. Used only when the data store is empty or
-// unreachable; the page labels it as sample data. Never written to the store.
+// Sample coach_data.json generator. Shown when APP_API is empty or the Sheet is
+// unreachable; the page labels it as sample data. Never saved anywhere.
 window.makeSample = function () {
   let seed = 11;
   const r = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;

@@ -1772,8 +1772,4 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) chec
   if (API) { const c = localStorage.getItem(CK); if (c && localStorage.getItem(PWK)) { try { D = JSON.parse(c); norm(); SRC = 'cache'; render(); } catch {} } apiLoad(true); return; }
   useSample('Sample data: put your Sheet link in config.js (APP_API) to see your own training.');
 })();
-
-// Phase 2 (not built): "Send to coach" — { type: 'skip'|'pain'|'note'|'done', date, text }.
-// Pages here cannot POST to outside hosts, so the planned route is an `outbox` collection in this
-// data store that the coach reads (through Claude) after each sync.
 }
