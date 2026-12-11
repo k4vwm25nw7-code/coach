@@ -121,5 +121,10 @@
     return utc(c.paused_until) != null || utc(c.reentry_until) != null ? { status: 'active', until: null } : null;
   }
 
-  return { movingAvg, rateKgPerWeek, targetBand, weekNutrition, weekPlanVsDone, zone2Min, weekRun, climbLoad, testPoints, calisthenicsStatus, daysBetween };
+  // Whether a chart series is sparse enough to draw a dot per value: counts the plotted (numeric) values, not the x slots.
+  function showDots(vals, max = 400) {
+    return arr(vals).filter(isNum).length <= max;
+  }
+
+  return { showDots, movingAvg, rateKgPerWeek, targetBand, weekNutrition, weekPlanVsDone, zone2Min, weekRun, climbLoad, testPoints, calisthenicsStatus, daysBetween };
 });

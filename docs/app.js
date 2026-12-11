@@ -696,7 +696,7 @@ function lineSvg(W, H, xs, series, opt = {}) {
       let d = '', on = false; s.vals.forEach((v, i) => { if (isNum(v)) { d += `${on ? 'L' : 'M'}${X(i).toFixed(1)},${Y(v).toFixed(1)}`; on = true; } else if (s.join === false) on = false; });
       g += `<path d="${d}" fill="none" stroke="${s.color}" stroke-width="${s.w || 2}" stroke-linejoin="round" stroke-linecap="round" opacity="${s.op || 1}"/>`;
     }
-    if (s.dots && xs.length <= 400) s.vals.forEach((v, i) => { if (isNum(v)) g += `<circle cx="${X(i)}" cy="${Y(v)}" r="${s.r || 2.4}" fill="${s.dc ? s.dc(v) : s.color}" opacity="${s.dop || 1}"/>`; });
+    if (s.dots && Calc.showDots(s.vals)) s.vals.forEach((v, i) => { if (isNum(v)) g += `<circle cx="${X(i)}" cy="${Y(v)}" r="${s.r || 2.4}" fill="${s.dc ? s.dc(v) : s.color}" opacity="${s.dop || 1}"/>`; });
     if (s.end) { let k = s.vals.length - 1; while (k >= 0 && !isNum(s.vals[k])) k--;
       if (k >= 0) { const x = X(k), y = Y(s.vals[k]); g += `<circle cx="${x}" cy="${y}" r="4" fill="${s.color}" stroke="var(--panel)" stroke-width="2"/>${s.end === 'dot' ? '' : `<text x="${x > W - 50 ? x - 2 : x}" y="${y - 9}" fill="${s.color}" stroke="var(--panel)" stroke-width="4" paint-order="stroke" font-size="12" font-weight="700" text-anchor="${x > W - 50 ? 'end' : x < L + 30 ? 'start' : 'middle'}">${esc(s.ef ? s.ef(s.vals[k], k) : (opt.fmt || s.f || (v => `${r1(v)}`))(s.vals[k]))}</text>`}`; } }
   }
@@ -1616,23 +1616,23 @@ function ddVol() {
   const recent = wks.slice(-52);
   return ddH('Weekly volume', `Every week since ${esc(fd(first, { day: 'numeric', month: 'short', year: 'numeric' }))}`)
     + sts([st('This week', hm(tot[tot.length - 1])), st('Avg · 4 weeks', hm(lastN(4))), st('Avg · 12 weeks', hm(lastN(12))), st('Peak week', hm(peak), wks[pi] && !wks[pi].pre ? 'wk:' + wks[pi].week : null, wks[pi] ? esc(wkLabel(wks[pi])) : ''), st('Weeks trained', `${tot.filter(v => v > 0).length}`, null, `of ${tot.length}`)])
-    + h3('Last 52 weeks') + ddc((W, H) => stackSvg(W, H, recent.map(wkLabel), SPORTS.map(sp => ({ color: sc(sp), l: SPORT_NAME[sp], vals: recent.map(w => wkMin(w, sp) / 60) })), recent.map(w => isNum(w.target_hours) ? w.target_hours : null), wkOpt(recent)), 200)
+    + h3('Last 52 weeks') + ddc((W, H) => stackSvg(W, H, recent.map(wkLabel), SPORTS.map(sp => ({ color: sc(sp), l: SPORT_NAME[sp], vals: recent.map(w => wkMin(w, sp) / 60) })), recent.map(wkHours), wkOpt(recent)), 200)
     + `<div class="lg">${SPORTS.map(s => `<span class="lk"${ddA('sp:' + s)}>${lgi(sc(s), SPORT_NAME[s] + ' ›').replace(/^<span>|<\/span>$/g, '')}</span>`).join('')}</div>`
-    + h3('Week by week') + `<table><thead><tr><th>Week</th><th>Done</th><th>Target</th><th>By sport</th></tr></thead><tbody>${wks.slice().reverse().map((w, i) => { const m = tot[tot.length - 1 - i]; return `<tr${w.pre ? '' : ddA('wk:' + w.week)}><td style="white-space:nowrap">${esc(wkLabel(w))}${w.pre ? '' : ` <span class="sub">${esc(fd(w.start, { day: 'numeric', month: 'short' }))}</span>`}</td><td><b>${esc(hm(m))}</b></td><td>${isNum(w.target_hours) ? esc(hh(w.target_hours)) : '—'}</td><td>${SPORTS.map(sp => { const v = wkMin(w, sp); return v ? `<span class="dot" style="display:inline-block;background:${sc(sp)}" title="${esc(SPORT_NAME[sp])} ${esc(hm(v))}"></span> ` : ''; }).join('')}</td></tr>`; }).join('')}</tbody></table>`;
+    + h3('Week by week') + `<table><thead><tr><th>Week</th><th>Done</th><th>Target</th><th>By sport</th></tr></thead><tbody>${wks.slice().reverse().map((w, i) => { const m = tot[tot.length - 1 - i]; return `<tr${w.pre ? '' : ddA('wk:' + w.week)}><td style="white-space:nowrap">${esc(wkLabel(w))}${w.pre ? '' : ` <span class="sub">${esc(fd(w.start, { day: 'numeric', month: 'short' }))}</span>`}</td><td><b>${esc(hm(m))}</b></td><td>${wkHours(w) != null ? esc(hh(wkHours(w))) : '—'}</td><td>${SPORTS.map(sp => { const v = wkMin(w, sp); return v ? `<span class="dot" style="display:inline-block;background:${sc(sp)}" title="${esc(SPORT_NAME[sp])} ${esc(hm(v))}"></span> ` : ''; }).join('')}</td></tr>`; }).join('')}</tbody></table>`;
 }
 
 function ddPhase(id) {
   const p = phaseById(id); if (!p) return '<div class="empty">This phase is not in the plan.</div>';
   const W = D.weeks.filter(w => w.phase === id), t = today();
-  const tgt = W.reduce((a, w) => a + (isNum(w.target_hours) ? w.target_hours : 0), 0) * 60;
-  const pastW = W.filter(w => w.start <= t), tgtSoFar = pastW.reduce((a, w) => a + (isNum(w.target_hours) ? w.target_hours : 0), 0) * 60;
+  const hasT = W.some(w => wkHours(w) != null), tgt = hasT ? W.reduce((a, w) => a + (wkHours(w) ?? 0), 0) * 60 : null;
+  const pastW = W.filter(w => w.start <= t), tgtSoFar = pastW.reduce((a, w) => a + (wkHours(w) ?? 0), 0) * 60;
   const doneSoFar = pastW.reduce((a, w) => a + wkMin(w), 0);
   const extra = Object.entries(p).filter(([k, v]) => !['id', 'name', 'week_from', 'week_to', 'start', 'end'].includes(k) && v != null);
-  const mx = Math.max(1, ...W.map(w => isNum(w.target_hours) ? w.target_hours : 0));
+  const mx = Math.max(1, ...W.map(w => wkHours(w) ?? 0));
   return ddH(esc(p.name), `Weeks ${esc(p.week_from)}–${esc(p.week_to)} · ${esc(fd(p.start, { day: 'numeric', month: 'short', year: 'numeric' }))} – ${esc(fd(p.end, { day: 'numeric', month: 'short', year: 'numeric' }))}`, phCol(id))
-    + sts([st('Weeks', `${W.length}`, null, `${pastW.length} started`), st('Target hours', hm(tgt)), st('Target so far', pastW.length ? hm(tgtSoFar) : null), st('Done so far', pastW.length ? hm(doneSoFar) : null, null, tgtSoFar ? `${Math.round(doneSoFar / tgtSoFar * 100)}% of target` : ''), st('Recovery weeks', `${W.filter(w => w.recovery_week).length}`)])
+    + sts([st('Weeks', `${W.length}`, null, `${pastW.length} started`), st('Target hours', hm(tgt)), st('Target so far', hasT && pastW.length ? hm(tgtSoFar) : null), st('Done so far', pastW.length ? hm(doneSoFar) : null, null, tgtSoFar ? `${Math.round(doneSoFar / tgtSoFar * 100)}% of target` : ''), st('Recovery weeks', `${W.filter(w => w.recovery_week).length}`)])
     + extra.map(([k, v]) => `<p class="sub"><b>${esc(zlbl(k))}:</b> ${esc(typeof v === 'object' ? JSON.stringify(v) : v)}</p>`).join('')
-    + h3('Weeks') + W.map(w => `<div class="mini lk"${ddA('wk:' + w.week)}><span class="mm" style="width:40px">W${esc(w.week)}</span><span class="tt"><span class="hb2" style="width:${(isNum(w.target_hours) ? w.target_hours : 0) / mx * 100}%;background:${phCol(id)}"></span></span><span class="mm">${w.start <= t ? esc(hm(wkMin(w))) + ' / ' : ''}${isNum(w.target_hours) ? esc(hh(w.target_hours)) : '—'}</span>${w.recovery_week ? '<span class="pill eq">Recovery</span>' : ''}</div>`).join('');
+    + h3('Weeks') + W.map(w => `<div class="mini lk"${ddA('wk:' + w.week)}><span class="mm" style="width:40px">W${esc(w.week)}</span><span class="tt"><span class="hb2" style="width:${(wkHours(w) ?? 0) / mx * 100}%;background:${phCol(id)}"></span></span><span class="mm">${w.start <= t ? esc(hm(wkMin(w))) + ' / ' : ''}${wkHours(w) != null ? esc(hh(wkHours(w))) : '—'}</span>${w.recovery_week ? '<span class="pill eq">Recovery</span>' : ''}</div>`).join('');
 }
 
 function ddZone(sp) {
@@ -1642,7 +1642,7 @@ function ddZone(sp) {
   const k = sp === 'bike' ? 'avg_power' : sp === 'run' ? 'avg_hr' : 'pace';
   return ddH(`${esc(SPORT_NAME[sp])} zones`, '', sc(sp))
     + `<div class="card">${z && typeof z === 'object' && Object.keys(z).length ? Object.entries(z).map(zrow).join('') : ND}</div>`
-    + h3('Tests') + (T.length ? T.map(x => `<div class="mini lk"${ddA('test:' + x.test)}><span class="mm">W${esc(x.week ?? '?')}</span><span class="tt">${esc(x.test)}${x.result ? ' · ' + esc(x.result) : ''}</span>${x.done ? `<span class="pill s-done">Done ${esc(fd(x.done, { day: 'numeric', month: 'short' }))}</span>` : '<span class="pill s-planned">Planned</span>'}</div>`).join('') : '<div class="nd">No tests for this sport.</div>')
+    + h3('Tests') + (T.length ? T.map(x => `<div class="mini lk"${ddA('test:' + x.test)}><span class="mm">W${esc(x.week ?? '?')}</span><span class="tt">${esc(x.test)}${tRes(x) ? ' · ' + esc(tRes(x)) : ''}</span>${tDone(x) ? `<span class="pill s-done">Done${pd(tDate(x)) ? ' ' + esc(fd(tDate(x), { day: 'numeric', month: 'short' })) : ''}</span>` : '<span class="pill s-planned">Planned</span>'}</div>`).join('') : '<div class="nd">No tests for this sport.</div>')
     + `<p><button class="btn ghost"${ddA('sm:' + sp + ':' + k)}>${esc(SPORT_NAME[sp])} ${esc(smLbl(sp, k).toLowerCase())} history ›</button> <button class="btn ghost"${ddA('sp:' + sp)}>All ${esc(SPORT_NAME[sp].toLowerCase())} ›</button></p>`;
 }
 
@@ -2029,7 +2029,7 @@ document.querySelectorAll('nav.tabs a').forEach(a => a.addEventListener('click',
 // ---------- app updates ----------
 // GitHub lets phones keep old files for 10 minutes. On open and when coming back to the front,
 // check version.txt; if a newer version is out, refetch the page past the cache and reload once.
-const APP_V = '202612112337';
+const APP_V = '202612112349';
 async function checkUpdate() {
   if (!/^https?:/.test(location.protocol) || recovering || linkErr) return; // a reload would lose the recovery link
   try {

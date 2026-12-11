@@ -196,3 +196,12 @@ test('calisthenicsStatus: paused, then gradual, then active; an explicit status 
   assert.equal(C.calisthenicsStatus({}, day(5)), null);
   assert.equal(C.calisthenicsStatus(null, day(5)), null);
 });
+
+test('showDots counts plotted values, not x slots', () => {
+  const sparse = Array(800).fill(null); sparse[3] = 70; sparse[500] = 71; sparse[799] = 72;
+  assert.equal(C.showDots(sparse), true); // a 2-year range with three weigh-ins keeps its dots
+  assert.equal(C.showDots(Array(401).fill(70)), false);
+  assert.equal(C.showDots(Array(400).fill(70)), true);
+  assert.equal(C.showDots([null, 'x', NaN]), true);
+  assert.equal(C.showDots(undefined), true);
+});
