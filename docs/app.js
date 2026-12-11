@@ -1606,7 +1606,7 @@ function scrFood() {
 const ROUTES = { food: scrFood, today: scrToday, week: scrWeek, plan: scrPlan, trends: scrTrends, tests: scrTests, log: scrLog };
 function route() { const h = location.hash.slice(1); return ROUTES[h] ? h : 'today'; }
 function render() {
-  if (!D || SRC === 'login') return; // the sign-in form stays up until sign-in or "Back to sample data"
+  if (!D || SRC === 'login' || SRC === 'recovery') return; // the sign-in and set-password screens stay up until they are done or "Back to sample data"
   ROs.forEach(r => r.disconnect()); ROs.length = 0; charts.length = 0;
   header();
   const r = route();
@@ -1622,7 +1622,7 @@ function render() {
   if (DDS.length) ddDraw(true); // new data: refresh the open detail in place
 }
 let pendingWeek = null;
-window.addEventListener('hashchange', () => { weekSel = pendingWeek; pendingWeek = null; render(); window.scrollTo(0, 0); });
+window.addEventListener('hashchange', () => { if (recovering) return; weekSel = pendingWeek; pendingWeek = null; render(); window.scrollTo(0, 0); });
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && DDS.length) return ddClose();
   const dd = e.target.closest?.('[data-dd]');
@@ -1657,11 +1657,20 @@ const CONFIGURED = !!(SB_URL && SB_KEY);
 const SB_JS = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/+esm'; // pinned; loaded only when configured
 const CK = 'im_cache', CKT = 'im_cache_at';
 const SAMPLE_NOTE = CONFIGURED ? 'Sample data. Sign in to see your own training.' : 'Sample data: set SUPABASE_URL and SUPABASE_ANON_KEY in config.js to see your own training.';
+// Opened from a password recovery email? The link carries type=recovery (hash: implicit flow, query: PKCE) or an error.
+// Read it now, before supabase-js clears the URL. While `recovering`, nothing may replace the set-password screen or reload the page.
+const URLQ = new URLSearchParams(location.search), URLH = new URLSearchParams(location.hash.slice(1));
+const urlParam = k => URLH.get(k) || URLQ.get(k);
+let recovering = CONFIGURED && !urlParam('error') && (urlParam('type') === 'recovery' || !!urlParam('access_token') || !!urlParam('code')), recSeen = false;
+let linkErr = CONFIGURED && !!(urlParam('error') || urlParam('error_code'));
+const LINK_EXPIRED = 'That link expired. Use Forgot password? to get a new one.';
+const RESET_URL = 'https://k4vwm25nw7-code.github.io/coach/';
+const clearUrl = () => history.replaceState(null, '', location.pathname);
 let sb = null, lastLoad = 0, loading = false, inflight = null, loadGen = 0, loadAc = null;
 // supabase-js keeps the session in localStorage under sb-<project>-auth-token; "have a session" means that key exists.
 const hasSess = () => Object.keys(localStorage).some(k => /^sb-.+-auth-token$/.test(k));
 async function getSb() {
-  if (!sb) { const { createClient } = await import(SB_JS); sb = createClient(SB_URL, SB_KEY); }
+  if (!sb) { const { createClient } = await import(SB_JS); sb = createClient(SB_URL, SB_KEY); sb.auth.onAuthStateChange(ev => { if (ev === 'PASSWORD_RECOVERY') { recSeen = recovering = true; showRecovery(); } }); }
   return sb;
 }
 const sinceTxt = t => { const s = Math.round((Date.now() - t) / 1000); return s < 45 ? 'just now' : s < 3600 ? `${Math.round(s / 60)} min ago` : new Date(t).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }); };
@@ -1696,11 +1705,25 @@ function showLogin(msg) {
     <input id="pw" name="password" type="password" autocomplete="current-password" required style="${field}">
     <button class="btn" type="submit" style="width:100%">Open dashboard</button>
     <div class="msg err" role="status">${esc(msg || '')}</div></form>
+    <p><button class="btn ghost" id="forgot" type="button">Forgot password?</button></p>
     <p class="sub">Your training data is private to your account and is never stored in this site's code.</p>
     <p><button class="btn ghost" id="useSample">Back to sample data</button></p>`;
   $('#em').focus();
 }
+function showRecovery() {
+  if ($('#new-password')) return; // keep a password already typed
+  SRC = 'recovery'; NOTE = '';
+  $('#tWeek').textContent = ''; $('#tCd').textContent = '';
+  const field = 'width:100%;margin:8px 0 12px;min-height:46px;border-radius:12px;border:1px solid var(--line);background:var(--panel2);color:var(--ink);padding:0 12px;font-size:16px';
+  $('#app').innerHTML = `<h1>Set a new password</h1><form id="recover" class="card">
+    <label class="k" for="new-password">New password</label>
+    <input id="new-password" name="password" type="password" autocomplete="new-password" required style="${field}">
+    <button class="btn" type="submit" style="width:100%">Save</button>
+    <div class="msg err" role="status"></div></form>`;
+  $('#new-password').focus();
+}
 function apiLoad(quiet) {
+  if (recovering) return Promise.resolve(); // the set-password screen must not be replaced
   if (inflight) { if (!quiet) inflight.loud = true; return inflight; }
   const p = apiLoad1(quiet).finally(() => { inflight = null; });
   inflight = p; return p;
@@ -1761,9 +1784,28 @@ if (CONFIGURED) {
     } catch (err) { return showLogin(`Can't reach the server: ${err.message || err}`); }
     $('#app').innerHTML = '<p class="sub">Loading training data…</p>'; apiLoad();
   });
+  document.addEventListener('submit', async e => {
+    if (e.target.id !== 'recover') return; e.preventDefault();
+    const password = $('#new-password').value, msg = $('#recover .msg'); if (!password) return;
+    msg.className = 'msg'; msg.textContent = 'Saving…';
+    try {
+      const { error } = await (await getSb()).auth.updateUser({ password });
+      if (error) { msg.className = 'msg err'; msg.textContent = error.message; return; }
+    } catch (err) { msg.className = 'msg err'; msg.textContent = `Can't reach the server: ${err.message || err}`; return; }
+    clearUrl(); recovering = false;
+    $('#app').innerHTML = '<p class="sub">Loading training data…</p>'; apiLoad();
+  });
   document.addEventListener('click', async e => {
     const b = e.target.closest('button'); if (!b) return;
-    if (b.id === 'reload') apiLoad();
+    if (b.id === 'forgot') {
+      const email = $('#em').value.trim(), msg = $('#login .msg');
+      if (!email) { msg.className = 'msg err'; msg.textContent = 'Enter your email first.'; return; }
+      let bad = '';
+      try { const { error } = await (await getSb()).auth.resetPasswordForEmail(email, { redirectTo: RESET_URL }); if (error) bad = error.status === 429 ? 'Too many tries. Wait a few minutes, then try again.' : "Couldn't send the link. Try again in a minute."; } catch { bad = "Can't reach the server. Check your connection and try again."; }
+      msg.className = bad ? 'msg err' : 'msg ok'; msg.textContent = bad || 'If that email has an account, we sent a link to set a new password.'; // same answer for known and unknown emails
+    }
+    else if (b.id === 'reload') apiLoad();
+    else if (b.id === 'retryLink') location.reload();
     else if (b.id === 'todayRefresh') todayRefresh();
     else if (b.id === 'signin') showLogin();
     else if (b.id === 'useSample') useSample(SAMPLE_NOTE);
@@ -1779,7 +1821,7 @@ if (CONFIGURED) {
   const ptrShow = (d, txt, spin, ok) => { ptr.style.transform = `translate(-50%,${Math.min(d, PULL + 20) - 50}px)`; ptr.style.opacity = Math.min(1, d / PULL); ptr.querySelector('.ic').style.transform = spin ? '' : `rotate(${d * 4}deg)`; ptr.classList.toggle('on', !!spin); ptr.classList.toggle('ok', !!ok); ptr.querySelector('.tx').textContent = txt; };
   const ptrHide = () => { ptr.style.transition = 'transform .25s, opacity .25s'; ptr.style.transform = 'translate(-50%,-60px)'; ptr.style.opacity = 0; ptr.classList.remove('on', 'ok'); setTimeout(() => ptr.style.transition = '', 260); };
   const atTop = () => (window.scrollY || document.documentElement.scrollTop || 0) <= 2;
-  document.addEventListener('touchstart', e => { py = (!busy && atTop() && $('#dd').hidden && hasSess() && e.touches.length === 1) ? e.touches[0].clientY : null; pd0 = 0; }, { passive: true });
+  document.addEventListener('touchstart', e => { py = (!busy && atTop() && $('#dd').hidden && hasSess() && !recovering && e.touches.length === 1) ? e.touches[0].clientY : null; pd0 = 0; }, { passive: true });
   document.addEventListener('touchmove', e => { if (py == null) return; pd0 = (e.touches[0].clientY - py) * 0.5; if (pd0 <= 0 || !atTop()) { pd0 = 0; return ptrHide(); } ptrShow(pd0, pd0 >= PULL ? 'Release to refresh' : 'Pull to refresh'); }, { passive: true });
   document.addEventListener('touchcancel', () => { if (py != null) { py = null; ptrHide(); } });
   document.addEventListener('touchend', async () => {
@@ -1794,12 +1836,14 @@ if (CONFIGURED) {
   setInterval(() => { if (!document.hidden && hasSess()) apiLoad(true); }, 600000);
 }
 
+document.querySelectorAll('nav.tabs a').forEach(a => a.addEventListener('click', e => { if (recovering) e.preventDefault(); }));
+
 // ---------- app updates ----------
 // GitHub lets phones keep old files for 10 minutes. On open and when coming back to the front,
 // check version.txt; if a newer version is out, refetch the page past the cache and reload once.
-const APP_V = '202612112014';
+const APP_V = '202612112048';
 async function checkUpdate() {
-  if (!/^https?:/.test(location.protocol)) return;
+  if (!/^https?:/.test(location.protocol) || recovering || linkErr) return; // a reload would lose the recovery link
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' });
     if (!r.ok) return;
@@ -1816,6 +1860,22 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) chec
 // ---------- load ----------
 (async () => {
   localStorage.removeItem('im_pw'); // the old Google Sheet read password
+  if (CONFIGURED && linkErr) { clearUrl(); linkErr = false; return showLogin(LINK_EXPIRED); }
+  if (recovering) {
+    SRC = 'recovery'; const had = hasSess();
+    $('#app').innerHTML = '<p class="sub">Checking link…</p>';
+    let session = null, bad = false;
+    try { // initialize() is what exchanges the link; its error says whether the failure can be retried
+      const sbc = await getSb(), ini = await sbc.auth.initialize();
+      bad = ini.error?.name === 'AuthRetryableFetchError';
+      if (!bad) session = (await sbc.auth.getSession()).data.session;
+      await new Promise(r => setTimeout(r, 0)); // supabase-js emits PASSWORD_RECOVERY from a timer after initialize; let it run before deciding
+    } catch { bad = true; }
+    if (bad) { $('#app').innerHTML = `<div class="empty">Can't reach the server.<br><br><button class="btn ghost" id="retryLink">Try again</button></div>`; return; } // keep the link in the URL
+    if (recSeen || (!had && session)) { showRecovery(); return; }
+    recovering = false; clearUrl();
+    if (!session) return showLogin(LINK_EXPIRED);
+  }
   if (CONFIGURED && hasSess()) { const c = localStorage.getItem(CK); if (c) { try { D = JSON.parse(c); norm(); SRC = 'cache'; render(); } catch {} } apiLoad(true); return; }
   localStorage.removeItem(CK); localStorage.removeItem(CKT);
   useSample(SAMPLE_NOTE);

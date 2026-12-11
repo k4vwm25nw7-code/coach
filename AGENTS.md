@@ -10,7 +10,7 @@ A personal training dashboard for running (marathon goal), climbing and strength
   - The sports list: `SPORTS`, `SPORT_WORD`, `SPORT_ICON`, `SPORT_ALIAS` near the top.
   - Climbing: grade tables `FR`, `YDS`, `FONT`, plus `climbsBlock` and `STRENGTH_IDEAS`.
   - Race prediction: `RACE_MODEL`, `predictAt`, `predCard`.
-  - Data: supabase-js (loaded from a pinned CDN URL, only when configured) handles sign-in (the login form); `apiLoad` reads the session and the data through row level security.
+  - Data: supabase-js (loaded from a pinned CDN URL, only when configured) handles sign-in (the login form) and password recovery ("Forgot password?" emails a link back to the site; `recovering` and the `recovery` screen handle it, and `checkUpdate` and `apiLoad` stay out of its way); `apiLoad` reads the session and the data through row level security.
 - `docs/sample.js`: made-up sample data, shown when signed out or not configured.
 - `docs/config.js`: `SUPABASE_URL`, `SUPABASE_ANON_KEY` (both public) and `APP_LOCATION` (for weather).
 - `supabase/config.toml`: project config. `coach-api` has `verify_jwt = false` because it checks its own Bearer key.
