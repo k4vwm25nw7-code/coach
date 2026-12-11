@@ -1662,7 +1662,7 @@ const SAMPLE_NOTE = CONFIGURED ? 'Sample data. Sign in to see your own training.
 const URLQ = new URLSearchParams(location.search), URLH = new URLSearchParams(location.hash.slice(1));
 const urlParam = k => URLH.get(k) || URLQ.get(k);
 let recovering = CONFIGURED && !urlParam('error') && (urlParam('type') === 'recovery' || !!urlParam('access_token') || !!urlParam('code')), recSeen = false;
-const linkErr = CONFIGURED && !!(urlParam('error') || urlParam('error_code'));
+let linkErr = CONFIGURED && !!(urlParam('error') || urlParam('error_code'));
 const LINK_EXPIRED = 'That link expired. Use Forgot password? to get a new one.';
 const RESET_URL = 'https://k4vwm25nw7-code.github.io/coach/';
 const clearUrl = () => history.replaceState(null, '', location.pathname);
@@ -1841,7 +1841,7 @@ document.querySelectorAll('nav.tabs a').forEach(a => a.addEventListener('click',
 // ---------- app updates ----------
 // GitHub lets phones keep old files for 10 minutes. On open and when coming back to the front,
 // check version.txt; if a newer version is out, refetch the page past the cache and reload once.
-const APP_V = '202612112038';
+const APP_V = '202612112048';
 async function checkUpdate() {
   if (!/^https?:/.test(location.protocol) || recovering || linkErr) return; // a reload would lose the recovery link
   try {
@@ -1860,12 +1860,17 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) chec
 // ---------- load ----------
 (async () => {
   localStorage.removeItem('im_pw'); // the old Google Sheet read password
-  if (CONFIGURED && linkErr) { clearUrl(); return showLogin(LINK_EXPIRED); }
+  if (CONFIGURED && linkErr) { clearUrl(); linkErr = false; return showLogin(LINK_EXPIRED); }
   if (recovering) {
     SRC = 'recovery'; const had = hasSess();
     $('#app').innerHTML = '<p class="sub">Checking link…</p>';
     let session = null, bad = false;
-    try { const r = await (await getSb()).auth.getSession(); session = r.data.session; bad = !!r.error; } catch { bad = true; } // waits for supabase-js to read the link
+    try { // initialize() is what exchanges the link; its error says whether the failure can be retried
+      const sbc = await getSb(), ini = await sbc.auth.initialize();
+      bad = ini.error?.name === 'AuthRetryableFetchError';
+      if (!bad) session = (await sbc.auth.getSession()).data.session;
+      await new Promise(r => setTimeout(r, 0)); // supabase-js emits PASSWORD_RECOVERY from a timer after initialize; let it run before deciding
+    } catch { bad = true; }
     if (bad) { $('#app').innerHTML = `<div class="empty">Can't reach the server.<br><br><button class="btn ghost" id="retryLink">Try again</button></div>`; return; } // keep the link in the URL
     if (recSeen || (!had && session)) { showRecovery(); return; }
     recovering = false; clearUrl();
