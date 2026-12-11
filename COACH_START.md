@@ -1,6 +1,6 @@
 # Start message for your AI coach
 
-Paste everything below the line to your AI coach (Grok, ChatGPT, Claude or similar). Attach `BOT_API.md` and `DATA_EXAMPLE.json`. Send the Sheet link and the coach key in a separate message, never in a public place.
+Paste everything below the line to your AI coach (Grok, ChatGPT, Claude or similar). Attach `BOT_API.md` and `DATA_EXAMPLE.json`. Send the Sheet link and the coach key in a separate message, never in a public place. The read password (the one you type into the app) must be long and random, for example from `openssl rand -hex 16`, not memorable: the /exec URL is public and there is no rate limit.
 
 ---
 

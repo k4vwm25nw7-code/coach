@@ -10,6 +10,7 @@
  *   { "action": "ping" }                                         (no secret; checks the deployment)
  *
  * Secrets live in Project Settings > Script properties: READ_PASSWORD and WRITE_KEY. Never in this file.
+ * Make READ_PASSWORD long and random (e.g. `openssl rand -hex 16`), not memorable: the /exec URL is public and there is no rate limit.
  * Apps Script always answers HTTP 200, so the result is in the body: { "ok": true, ... } or { "ok": false, "error", "details" }.
  *
  * Sheet tabs (created on first use):

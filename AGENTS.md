@@ -25,6 +25,7 @@ A personal training dashboard for running (marathon goal), climbing and strength
 - **Run `./bump.sh` before every push.** It stamps a new version, so phones load the update.
 - **Never commit secrets:**
   - the Sheet password and the coach key live only in the Apps Script project's Script properties;
+  - the read password must be long and random (e.g. `openssl rand -hex 16`), never memorable: the /exec URL is public and has no rate limit;
   - `config.js` holds only the public /exec URL.
 - **Backend changes:** if you change `Code.gs`, it must be pasted into the Apps Script editor and redeployed as a **new version** of the same deployment (Deploy → Manage deployments → Edit → New version). Otherwise the URL changes.
 
