@@ -1,4 +1,4 @@
-# Coach: data API for the coach
+# Coach: data API for the AI coach
 
 The dashboard reads its data from a Google Sheet through a Google Apps Script web app. You write to the same web app. Claude is not involved.
 
