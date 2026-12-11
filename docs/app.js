@@ -1657,7 +1657,7 @@ const CONFIGURED = !!(SB_URL && SB_KEY);
 const SB_JS = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/+esm'; // pinned; loaded only when configured
 const CK = 'im_cache', CKT = 'im_cache_at';
 const SAMPLE_NOTE = CONFIGURED ? 'Sample data. Sign in to see your own training.' : 'Sample data: set SUPABASE_URL and SUPABASE_ANON_KEY in config.js to see your own training.';
-let sb = null, lastLoad = 0, loading = false, inflight = null;
+let sb = null, lastLoad = 0, loading = false, inflight = null, loadGen = 0, loadAc = null;
 // supabase-js keeps the session in localStorage under sb-<project>-auth-token; "have a session" means that key exists.
 const hasSess = () => Object.keys(localStorage).some(k => /^sb-.+-auth-token$/.test(k));
 async function getSb() {
@@ -1718,7 +1718,7 @@ async function readAll(make, signal) {
 async function apiLoad1(quiet) {
   loading = true;
   // Give up after 25 s so a stalled connection never blocks later refreshes.
-  const ac = new AbortController(), to = setTimeout(() => ac.abort(), 25000);
+  const gen = loadGen, ac = new AbortController(), to = setTimeout(() => ac.abort(), 25000); loadAc = ac;
   try {
     const c = await getSb();
     const { data: { session }, error: authErr } = await c.auth.getSession();
@@ -1732,6 +1732,7 @@ async function apiLoad1(quiet) {
     ]);
     if (meta.error) throw meta.error;
     if (upd.error) throw upd.error;
+    if (gen !== loadGen) return;
     lastLoad = Date.now();
     UPD = upd.data.map(u => ({ received_at: u.at, mode: u.mode, sessions: u.summary?.sessions, daily: u.summary?.daily }));
     if (!meta.data) return useSample('Signed in, but your coach has not written anything yet, so this is sample data.');
@@ -1743,9 +1744,10 @@ async function apiLoad1(quiet) {
     if (!same || !quiet || inflight?.loud) render();
   } catch (e) {
     loading = false;
+    if (gen !== loadGen) return;
     const c = localStorage.getItem(CK);
     if (c && SRC !== 'api') { D = JSON.parse(c); norm(); SRC = 'cache'; NOTE = `Can't reach the data right now. Showing the copy saved ${new Date(localStorage.getItem(CKT)).toLocaleString('en-GB', { dateStyle: 'short', timeStyle: 'short' })}.`; render(); }
-    else if (!c) { SRC = 'error'; $('#app').innerHTML = `<div class="empty">Can't load the data.<br><span class="sub">${esc(e.message || e)}</span><br><br><button class="btn ghost" id="reload">Try again</button></div>`; }
+    else if (!c) { SRC = 'error'; $('#app').innerHTML = `<div class="empty">Can't load the data.<br><span class="sub">${esc(e.message || e)}</span><br><br><button class="btn ghost" id="reload">Try again</button> <button class="btn ghost" id="logout">Sign out</button></div>`; }
   } finally { loading = false; clearTimeout(to); }
 }
 if (CONFIGURED) {
@@ -1766,6 +1768,7 @@ if (CONFIGURED) {
     else if (b.id === 'signin') showLogin();
     else if (b.id === 'useSample') useSample(SAMPLE_NOTE);
     else if (b.id === 'logout') {
+      loadGen++; loadAc?.abort(); inflight = null;
       try { await (await getSb()).auth.signOut({ scope: 'local' }); } catch {}
       localStorage.removeItem(CK); localStorage.removeItem(CKT); UPD = []; lastLoad = 0; useSample(SAMPLE_NOTE);
     }
@@ -1794,7 +1797,7 @@ if (CONFIGURED) {
 // ---------- app updates ----------
 // GitHub lets phones keep old files for 10 minutes. On open and when coming back to the front,
 // check version.txt; if a newer version is out, refetch the page past the cache and reload once.
-const APP_V = '202612111954';
+const APP_V = '202612112014';
 async function checkUpdate() {
   if (!/^https?:/.test(location.protocol)) return;
   try {

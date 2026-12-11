@@ -1,6 +1,6 @@
 # Coach: data API for the AI coach
 
-The dashboard reads its data from a Supabase database. You read and write it through one HTTPS endpoint (a Supabase Edge Function). Claude is not involved.
+The dashboard reads its data from a Supabase database. You read and write it through one HTTPS endpoint (a Supabase Edge Function).
 
 ## Endpoint
 
@@ -31,7 +31,7 @@ Content-Type: application/json
 { "action": "write", "mode": "merge", "data": { "sessions": [], "daily": [], "tests": [], "updated": "..." } }
 ```
 
-- `sessions` are upserted by `date + start + sport`, `daily` by `date`, and `tests` by `test + week`.
+- `sessions` are upserted by `date + start + sport`, `daily` by `date`, and `tests` by `test + week`. A test with no `week` counts as having an empty week, so it merges with `week: ""`.
 - Nothing is removed. All fields are optional.
 
 ## Read and ping

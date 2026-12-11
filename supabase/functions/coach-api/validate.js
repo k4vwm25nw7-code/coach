@@ -30,7 +30,7 @@ export function validate(d, mode) {
       if (!okD(d.plan.horizon_end)) E.push('plan.horizon_end: YYYY-MM-DD or null.');
       if (d.plan.race != null && (typeof d.plan.race !== 'object' || !okD(d.plan.race.date))) E.push('plan.race: null or {name, date}.');
     }
-  } else if (d.updated != null && typeof d.updated !== 'string') E.push('updated: must be an ISO datetime string.');
+  } else if (d.updated != null && (typeof d.updated !== 'string' || isNaN(Date.parse(d.updated)))) E.push('updated: must be an ISO datetime.');
   ['phases', 'weeks', 'sessions', 'daily', 'tests', 'coach_log'].forEach(k => { if (d[k] != null && !Array.isArray(d[k])) E.push(`${k}: must be an array.`); });
   arr(d.sessions).forEach((s, i) => {
     if (!s || typeof s !== 'object') return E.push(`sessions[${i}]: not an object.`);

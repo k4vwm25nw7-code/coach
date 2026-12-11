@@ -7,7 +7,8 @@ on:
     - cron: '17 3 * * 0'
   workflow_dispatch:
 
-permissions: {}
+permissions:
+  actions: write
 
 jobs:
   backup:
