@@ -1,4 +1,4 @@
-# Run & Climb: data API for the coach
+# Coach: data API for the coach
 
 The dashboard reads its data from a Google Sheet through a Google Apps Script web app. You write to the same web app. Claude is not involved.
 
@@ -36,7 +36,7 @@ Content-Type: text/plain;charset=utf-8      (application/json also works)
 ## Read and ping
 
 - `{ "action": "read", "key": "<WRITE_KEY>" }` → `{ "ok": true, "data": {...all data...}, "updates": [last 10 writes] }`
-- `{ "action": "ping" }` → `{ "ok": true, "service": "run-and-climb", "time": "..." }`
+- `{ "action": "ping" }` → `{ "ok": true, "service": "coach", "time": "..." }`
 
 ## Responses
 
@@ -69,7 +69,7 @@ A failed write changes nothing.
 ## The plan and the race: `plan`
 
 ```json
-"plan": { "name": "Run & Climb", "start_date": "2027-01-03", "horizon_end": "2027-06-26",
+"plan": { "name": "Coach", "start_date": "2027-01-03", "horizon_end": "2027-06-26",
           "race": { "name": "Tel Aviv Marathon", "date": "2027-02-26", "distance_km": 42.195, "goal_min": 225 } }
 ```
 

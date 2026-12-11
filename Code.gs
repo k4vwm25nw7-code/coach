@@ -1,6 +1,6 @@
 /** @OnlyCurrentDoc */
 /**
- * Run & Climb: data backend (Google Apps Script, bound to a Google Sheet).
+ * Coach: data backend (Google Apps Script, bound to a Google Sheet).
  *
  * One web-app URL, called with POST and a JSON body (Content-Type: text/plain or application/json):
  *   { "action": "write", "key": "<WRITE_KEY>", "mode": "full" | "merge", "data": { ...coach_data.json... } }
@@ -39,7 +39,7 @@ function doPost(e) {
     return out_({ ok: false, error: 'bad_json', details: [String(err)] });
   }
   try {
-    if (req.action === 'ping') return out_({ ok: true, service: 'run-and-climb', time: new Date().toISOString() });
+    if (req.action === 'ping') return out_({ ok: true, service: 'coach', time: new Date().toISOString() });
     if (req.action === 'read') return out_(read_(req));
     if (req.action === 'write') return out_(write_(req));
     return out_({ ok: false, error: 'bad_action', details: ['action must be "read", "write" or "ping".'] });
@@ -50,7 +50,7 @@ function doPost(e) {
 
 // A browser opening the URL sees only this note; data needs POST with the password.
 function doGet() {
-  return out_({ ok: true, service: 'run-and-climb', note: 'Use POST. See the setup guide.' });
+  return out_({ ok: true, service: 'coach', note: 'Use POST. See the setup guide.' });
 }
 
 function out_(obj) {
@@ -224,7 +224,7 @@ function readUpdates_(n) {
 
 // ---------- one-time import from the old dashboard ----------
 function onOpen() {
-  SpreadsheetApp.getUi().createMenu('Run & Climb').addItem('Import JSON…', 'showImport').addToUi();
+  SpreadsheetApp.getUi().createMenu('Coach').addItem('Import JSON…', 'showImport').addToUi();
 }
 function showImport() {
   const html = HtmlService.createHtmlOutput(

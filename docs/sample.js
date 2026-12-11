@@ -118,7 +118,7 @@ window.makeSample = function () {
   daily.slice(-5).forEach((x, k) => { x.nutrition = { kcal_in: 2500 + k * 60, kcal_out: 2600 + k * 40, kcal_active: 600, kcal_bmr: 1950, balance_kcal: -100 + k * 20, status: 'balanced', protein_g: 130 + k * 5, carbs_g: 300, fat_g: 80, targets: { balance_kcal: 0, protein_g: 140, carbs_g: 320, fat_g: 80 }, estimated: true, note: 'Close to balance. Add a protein snack after climbing.' }; });
   return {
     updated: new Date().toISOString(),
-    plan: { name: 'Run & Climb', start_date: weeks[0].start, horizon_end: weeks[NW - 1].end, race: { name: 'Marathon', date: weeks[NW - 1].end, distance_km: 42.195, goal_min: 225 } },
+    plan: { name: 'Coach', start_date: weeks[0].start, horizon_end: weeks[NW - 1].end, race: { name: 'Marathon', date: weeks[NW - 1].end, distance_km: 42.195, goal_min: 225 } },
     current: { week: curWeek, week_start: weeks[curWeek - 1].start, phase: weeks[curWeek - 1].phase, recovery_week: weeks[curWeek - 1].recovery_week },
     phases, weeks, sessions, daily,
     zones: {

@@ -1,6 +1,6 @@
 {
-  "name": "Run & Climb",
-  "short_name": "Run & Climb",
+  "name": "Coach",
+  "short_name": "Coach",
   "start_url": "./#today",
   "scope": "./",
   "display": "standalone",

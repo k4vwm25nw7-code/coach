@@ -1,4 +1,4 @@
-# Run & Climb
+# Coach
 
 A personal training dashboard for running (marathon goal), climbing and strength. It is a static site: plain HTML and JavaScript, no build step, no dependencies.
 

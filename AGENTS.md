@@ -1,4 +1,4 @@
-# Run & Climb: notes for AI editors (Cursor, Claude, Grok)
+# Coach: notes for AI editors (Cursor, Claude, Grok)
 
 A personal training dashboard for running (marathon goal), climbing and strength. It is a static site with no build step and no dependencies.
 
