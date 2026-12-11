@@ -1,3 +1,4 @@
+/** @OnlyCurrentDoc */
 /**
  * Run & Climb: data backend (Google Apps Script, bound to a Google Sheet).
  *
