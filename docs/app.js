@@ -61,16 +61,11 @@ const HEAT = {
 };
 
 // ---------- state ----------
-let D = null, SRC = 'loading', NOTE = '', DB = null, META = null, SES = {}, DAY = {}, HIST = [], UPD = [];
+let D = null, SRC = 'loading', NOTE = '', UPD = [];
 const API = window.APP_API || ''; // the Apps Script web-app URL, set in config.js
 let weekSel = null, planOpen = null, range = '12w';
 const ROs = [];
 
-function assemble() {
-  const flat = o => Object.keys(o).sort().flatMap(k => arr(o[k]));
-  D = { ...META, sessions: flat(SES), daily: flat(DAY) };
-  norm();
-}
 function norm() {
   D.sessions = arr(D.sessions).filter(s => s && pd(s.date)).map(s => ({ ...s, sport: SPORT_ALIAS[s.sport] || s.sport })).sort((a, b) => (a.date + (a.start || '')).localeCompare(b.date + (b.start || '')));
   D.daily = arr(D.daily).filter(x => x && pd(x.date)).sort((a, b) => a.date.localeCompare(b.date));
@@ -1181,65 +1176,12 @@ function scrLog() {
   ${L.length ? `<ol class="log">${L.map(x => `<li><time>${esc(fd(x.date, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }))}</time><p>${esc(x.change || '')}</p></li>`).join('')}</ol>` : '<div class="empty">No plan changes logged yet.</div>'}
   <h2>Data</h2>
   <div class="card">
-    <div class="k">Source</div><div>${SRC === 'db' ? 'Coach data store' : SRC === 'api' ? 'Google Sheet' : SRC === 'cache' ? 'Saved copy on this phone (offline)' : SRC === 'sample' ? 'Sample data (nothing from the coach yet)' : 'Loading'}</div>
+    <div class="k">Source</div><div>${SRC === 'api' ? 'Google Sheet' : SRC === 'cache' ? 'Saved copy on this phone (offline)' : SRC === 'sample' ? 'Sample data (nothing from the coach yet)' : 'Loading'}</div>
     <div class="k" style="margin-top:8px">Coach last updated</div><div>${upd && !isNaN(upd) ? esc(upd.toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })) : ND}</div>
-    ${HIST.length ? `<div class="k" style="margin-top:8px">Previous versions</div><div class="sub">${HIST.slice(0, 8).map(h => esc(new Date(h.saved_at).toLocaleString('en-GB', { dateStyle: 'short', timeStyle: 'short' })) + ` · ${esc(h.sessions)} sessions, ${esc(h.daily)} days`).join('<br>')}</div>` : ''}
     ${API ? `${UPD.length ? `<div class="k" style="margin-top:8px">Recent updates</div><div class="sub">${UPD.slice(0, 8).map(u => esc(new Date(u.received_at).toLocaleString('en-GB', { dateStyle: 'short', timeStyle: 'short' })) + ` · ${esc(u.mode)} · ${esc(u.sessions)} sessions, ${esc(u.daily)} days`).join('<br>')}</div>` : ''}
-    <p style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px"><button class="btn ghost" id="reload">Refresh now</button><button class="btn ghost" id="logout">Sign out</button></p>` : `<details><summary>Import coach_data.json</summary>
-      <p class="sub">Paste the full coach_data.json. It is checked first, then replaces the stored data. The previous version is kept.</p>
-      <textarea id="imp" spellcheck="false" placeholder='{ "updated": "2026-12-07T06:00:00Z", "plan": { ... }, ... }'></textarea>
-      <p style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="impGo">Check and save</button><button class="btn ghost" id="impCheck">Check only</button></p>
-      <div class="msg" id="impMsg" role="status"></div>
-    </details>`}
+    <p style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px"><button class="btn ghost" id="reload">Refresh now</button><button class="btn ghost" id="logout">Sign out</button></p>` : ''}
     <details><summary>Copy current data as JSON</summary><p><button class="btn ghost" id="cpy">Copy to clipboard</button> <span class="msg" id="cpyMsg"></span></p></details>
   </div>`;
-}
-
-// ---------- validation & save ----------
-function validate(d) {
-  const E = [], W = [], isDate = s => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s), okD = s => s == null || isDate(s);
-  if (!d || typeof d !== 'object' || Array.isArray(d)) return { E: ['The top level must be a JSON object.'], W };
-  if (typeof d.updated !== 'string' || isNaN(Date.parse(d.updated))) E.push('updated: must be an ISO datetime.');
-  if (!d.plan || typeof d.plan !== 'object') E.push('plan: required object.');
-  else { if (!okD(d.plan.start_date)) E.push('plan.start_date: YYYY-MM-DD or null.'); if (!okD(d.plan.horizon_end)) E.push('plan.horizon_end: YYYY-MM-DD or null.'); if (d.plan.race != null && (typeof d.plan.race !== 'object' || !okD(d.plan.race.date))) E.push('plan.race: null or {name, date}.'); }
-  for (const k of ['phases', 'weeks', 'sessions', 'daily', 'tests', 'coach_log']) if (d[k] != null && !Array.isArray(d[k])) E.push(`${k}: must be an array.`);
-  if (d.plan?.race && typeof d.plan.race === 'object' && !okD(d.plan.race.date)) E.push('plan.race.date: YYYY-MM-DD or null.');
-  arr(d.sessions).forEach((s, i) => {
-    if (!s || typeof s !== 'object') return E.push(`sessions[${i}]: not an object.`);
-    if (!isDate(s.date)) E.push(`sessions[${i}].date: YYYY-MM-DD required.`);
-    if (s.sport != null && !SPORTS.includes(s.sport)) E.push(`sessions[${i}].sport: "${s.sport}" is not one of ${SPORTS.join('|')}.`);
-    if (s.status != null && !STATUS.includes(s.status)) E.push(`sessions[${i}].status: "${s.status}" is not one of ${STATUS.join('|')}.`);
-    if (s.planned_min != null && !isNum(s.planned_min)) E.push(`sessions[${i}].planned_min: number or null.`);
-    if (s.actual != null && typeof s.actual !== 'object') E.push(`sessions[${i}].actual: object or null.`);
-    // optional fields used by Form / race prediction / heat
-    for (const k of ['load', 'rpe', 'temp_c', 'feels_like_c', 'humidity_pct']) if (s.actual && s.actual[k] != null && !isNum(s.actual[k])) E.push(`sessions[${i}].actual.${k}: number or null.`);
-  });
-  arr(d.daily).forEach((x, i) => {
-    if (!x || typeof x !== 'object') return E.push(`daily[${i}]: not an object.`);
-    if (!isDate(x.date)) E.push(`daily[${i}].date: YYYY-MM-DD required.`);
-    if (x.readiness_flag != null && !FLAGS.includes(x.readiness_flag)) E.push(`daily[${i}].readiness_flag: green|yellow|red or null.`);
-    for (const k of ['sleep_score', 'sleep_hours', 'rhr_bpm', 'hrv_overnight_ms', 'hrv_7d_ms', 'training_readiness', 'body_battery_charged', 'acute_load']) if (x[k] != null && !isNum(x[k])) E.push(`daily[${i}].${k}: number or null.`);
-  });
-  arr(d.weeks).forEach((w, i) => { if (!w || !isNum(w.week)) E.push(`weeks[${i}].week: number required.`); else if (!okD(w.start) || !okD(w.end)) E.push(`weeks[${i}]: start/end must be YYYY-MM-DD.`); });
-  arr(d.phases).forEach((p, i) => { if (!p || p.id == null) E.push(`phases[${i}].id: required.`); });
-  if (!d.current) W.push('current is missing: the week is worked out from the dates.');
-  if (!arr(d.weeks).length) W.push('weeks is empty: the Plan screen will be empty.');
-  const dup = new Set(), seen = new Set(); arr(d.daily).forEach(x => { if (x?.date) { if (seen.has(x.date)) dup.add(x.date); seen.add(x.date); } });
-  if (dup.size) W.push(`daily has duplicate dates: ${[...dup].slice(0, 5).join(', ')}.`);
-  return { E: E.length > 40 ? E.slice(0, 40).concat(`…and ${E.length - 40} more.`) : E, W };
-}
-const byMonth = a => { const m = {}; for (const x of arr(a)) { const k = String(x.date).slice(0, 7); (m[k] ??= []).push(x); } return m; };
-async function save(obj) {
-  if (!DB) throw new Error('The data store is not available in this view.');
-  const meta = { ...obj }; delete meta.sessions; delete meta.daily;
-  for (const [col, src, have] of [['sessions', byMonth(obj.sessions), SES], ['daily', byMonth(obj.daily), DAY]]) {
-    for (const k of Object.keys(src)) if (JSON.stringify(src[k]) !== JSON.stringify(have[k] || null)) await DB.doc(`${col}/${k}`).set({ items: src[k], updated: obj.updated });
-    for (const k of Object.keys(have)) if (!src[k]) await DB.doc(`${col}/${k}`).delete();
-  }
-  // Keep the version being replaced.
-  if (META) { const id = new Date().toISOString().replace(/[^0-9TZ]/g, ''); await DB.doc(`history/${id}`).set({ saved_at: new Date().toISOString(), updated: META.updated ?? null, sessions: Object.values(SES).flat().length, daily: Object.values(DAY).flat().length, meta: META }); }
-  await DB.doc('coach/meta').set(meta);
-  const old = HIST.slice(29); for (const h of old) await DB.doc(`history/${h.id}`).delete();
 }
 
 // ---------- drill-down ----------
@@ -1670,11 +1612,11 @@ function render() {
   const r = route();
   const nr = r === 'tests' || r === 'log' ? 'plan' : r; // zones/tests and the log live under Plan
   document.querySelectorAll('nav.tabs a').forEach(a => a.getAttribute('href') === '#' + nr ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
-  const keep = { v: $('#imp')?.value, open: [...document.querySelectorAll('details')].map(d => d.open), msg: $('#impMsg')?.textContent, mc: $('#impMsg')?.className };
+  const keep = { open: [...document.querySelectorAll('details')].map(d => d.open) };
   let html;
   try { html = ROUTES[r](); } catch (e) { console.error(e); html = `<div class="empty">This screen could not be drawn from the current data.<br><span class="sub">${esc(e.message)}</span></div>`; }
   $('#app').innerHTML = (NOTE ? `<div class="banner">${esc(NOTE)}</div>` : '') + html;
-  if (r === 'log' && keep.open.length) { document.querySelectorAll('details').forEach((d, i) => d.open = !!keep.open[i]); if ($('#imp') && keep.v) $('#imp').value = keep.v; if ($('#impMsg') && keep.msg) { $('#impMsg').textContent = keep.msg; $('#impMsg').className = keep.mc; } }
+  if (r === 'log' && keep.open.length) { document.querySelectorAll('details').forEach((d, i) => d.open = !!keep.open[i]); }
   mount(charts, ROs, $('#app'));
   ensureWx();
   if (DDS.length) ddDraw(true); // new data: refresh the open detail in place
@@ -1701,18 +1643,6 @@ document.addEventListener('click', async e => {
   else if (t.dataset.pw) { const n = +t.dataset.pw; planOpen = planOpen === n ? null : n; render(); }
   else if (t.dataset.goweek) { pendingWeek = +t.dataset.goweek; location.hash = 'week'; }
   else if (t.dataset.range) { range = t.dataset.range; render(); }
-  else if (t.id === 'impGo' || t.id === 'impCheck') {
-    const m = $('#impMsg'); m.className = 'msg'; let obj;
-    try { obj = JSON.parse($('#imp').value); } catch (err) { m.className = 'msg err'; m.textContent = 'Not valid JSON: ' + err.message; return; }
-    const { E, W } = validate(obj);
-    if (E.length) { m.className = 'msg err'; m.textContent = 'Not saved. Fix these:\n• ' + E.join('\n• '); return; }
-    const warn = W.length ? '\nWarnings:\n• ' + W.join('\n• ') : '';
-    if (t.id === 'impCheck') { m.className = 'msg ok'; m.textContent = `Valid: ${arr(obj.sessions).length} sessions, ${arr(obj.daily).length} days.` + warn; return; }
-    t.disabled = true; m.textContent = 'Saving…';
-    try { await save(obj); m.className = 'msg ok'; m.textContent = 'Saved.' + warn; }
-    catch (err) { m.className = 'msg err'; m.textContent = 'Save failed: ' + (err?.message || err?.code || err) + (err?.code === 'invalid_argument' ? '\nOnly the owner can write coach data.' : ''); }
-    t.disabled = false;
-  }
   else if (t.id === 'cpy') {
     // Full export (all history), used to seed the Google Sheet. If the clipboard is blocked, show it to select by hand.
     const txt = JSON.stringify(D), n = `${D.sessions.length} sessions, ${D.daily.length} days`;
@@ -1839,21 +1769,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) chec
 // ---------- load ----------
 (async () => {
   if (API) { const c = localStorage.getItem(CK); if (c && localStorage.getItem(PWK)) { try { D = JSON.parse(c); norm(); SRC = 'cache'; render(); } catch {} } apiLoad(true); return; }
-  const timer = setTimeout(() => { if (SRC === 'loading') useSample('Could not reach the data store yet. Showing sample data.'); }, 10000);
-  let db = null;
-  try { db = typeof claude !== 'undefined' && claude.use ? await claude.use('db') : null; } catch { db = null; }
-  if (!db) { clearTimeout(timer); useSample('Sample data: put your Sheet link in config.js (APP_API) to see your own training.'); return; }
-  DB = db;
-  let gotMeta = false;
-  const sync = () => {
-    if (META) { clearTimeout(timer); SRC = 'db'; NOTE = ''; assemble(); render(); }
-    else if (gotMeta) { clearTimeout(timer); useSample('Sample data: the coach has not sent any data yet.'); }
-  };
-  const fail = () => { if (!META) { gotMeta = true; sync(); } };
-  db.doc('coach/meta').onSnapshot(s => { META = s.exists ? s.data() : null; if (!s.metadata.fromCache) gotMeta = true; sync(); }, fail);
-  db.collection('sessions').onSnapshot(q => { SES = {}; q.docs.forEach(d => SES[d.id] = d.data()?.items || []); if (META) sync(); }, () => {});
-  db.collection('daily').onSnapshot(q => { DAY = {}; q.docs.forEach(d => DAY[d.id] = d.data()?.items || []); if (META) sync(); }, () => {});
-  db.collection('history').orderBy('saved_at', 'desc').limit(60).onSnapshot(q => { HIST = q.docs.map(d => ({ id: d.id, ...d.data() })); if (route() === 'log' && D) render(); }, () => {});
+  useSample('Sample data: put your Sheet link in config.js (APP_API) to see your own training.');
 })();
 
 // Phase 2 (not built): "Send to coach" — { type: 'skip'|'pain'|'note'|'done', date, text }.
