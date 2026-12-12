@@ -282,6 +282,20 @@ the athlete sends you what he ate at the end of the day. Estimate it, compare it
 - Targets: set them to match the training phase and `plan.nutrition`. A day without `targets` uses `plan.nutrition.kcal_target` and `protein_target_g`.
 - Never invent values: what you don't know is `null`.
 
+### Meal photos (app)
+
+The athlete can also photograph a meal in the Nutrition tab. The app saves it on today's `daily` item through its own `meal-photo` function (not this endpoint):
+
+```
+{ "name": "Lunch", "time": "13:05", "items": "אורז 180 g, עוף 150 g", "kcal": 482, "protein_g": 51, "carbs_g": 51, "fat_g": 6, "source": "photo" }
+```
+
+- `carbs_g` and `fat_g` are optional meal fields (any meal may have them). `items` stays one text.
+- **Totals:** the meal is added on top of the day. For each of `kcal_in`, `protein_g`, `carbs_g`, `fat_g` the base is the day total if it is a number, else the sum over the meals that have it, else 0. The sums are exact (your numbers are not rounded, so a total may have decimals). Then `estimated` is set to `true`.
+- **Balance:** if `kcal_out` is a number, `balance_kcal` (exact, may have decimals) and `status` are recomputed from the exact balance (±150 rule). If not, both are removed and the app computes the balance itself.
+- Every other field (`targets`, `note`, `micros`, sleep, HRV…) is kept, and the change shows in `updates` as a merge.
+- So a day can change between your read and your write: read first, as above, and keep the photo meals and their totals when you rewrite the day. Your `note` may be out of date after a photo meal until you rewrite it.
+
 ### Vitamins and minerals: `nutrition.micros` (same daily item)
 
 Estimate these from the meals and add them to the same `nutrition` object. The app shows a 7-day grid (percent of target per day) and a list of what to add this week, with food ideas.

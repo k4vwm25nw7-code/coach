@@ -145,5 +145,33 @@
     return { n, dur, rest, total: n * dur + (n - 1) * rest };
   }
 
-  return { repeatTime, showDots, movingAvg, rateKgPerWeek, targetBand, weekNutrition, weekPlanVsDone, zone2Min, weekRun, climbLoad, testPoints, calisthenicsStatus, daysBetween };
+
+  // Meal from a photo: a food's kcal and macros per gram, so a new weight can be scaled from the first estimate.
+  const MEAL_KEYS = ['kcal', 'protein_g', 'carbs_g', 'fat_g'];
+  const r1 = v => Math.round(v * 10) / 10;
+  const roundMeal = (k, v) => !isNum(v) ? null : k === 'kcal' ? Math.round(v) : r1(v);
+  // Per-item bounds of a saved food, [min, max]. Must equal B in supabase/functions/meal-photo/meal.js (a test checks it).
+  const MEAL_BOUNDS = { grams: [1, 2000], kcal: [0, 3000], protein_g: [0, 300], carbs_g: [0, 300], fat_g: [0, 300] };
+  // The keys of a scaled food that are out of MEAL_BOUNDS (a missing value counts as out).
+  function mealOutOfBounds(item) {
+    return Object.keys(MEAL_BOUNDS).filter(k => { const v = item && item[k], [lo, hi] = MEAL_BOUNDS[k]; return !isNum(v) || v < lo || v > hi; });
+  }
+  // null for a value that is missing, or when grams is not above 0.
+  function perGram(item) {
+    const g = item && item.grams, ok = isNum(g) && g > 0;
+    return Object.fromEntries(MEAL_KEYS.map(k => [k, ok && isNum(item[k]) ? item[k] / g : null]));
+  }
+  // The food at `grams`: kcal whole, macros to one decimal; a missing value stays null.
+  function scaleItem(per, grams) {
+    return { grams, ...Object.fromEntries(MEAL_KEYS.map(k => [k, isNum(per && per[k]) ? roundMeal(k, per[k] * grams) : null])) };
+  }
+  // Sums over the items that have each value; null when none has it.
+  function mealTotals(items) {
+    return Object.fromEntries(MEAL_KEYS.map(k => {
+      const v = arr(items).map(x => x && x[k]).filter(isNum);
+      return [k, v.length ? roundMeal(k, v.reduce((a, b) => a + b, 0)) : null];
+    }));
+  }
+
+  return { MEAL_BOUNDS, mealOutOfBounds, perGram, scaleItem, mealTotals, repeatTime, showDots, movingAvg, rateKgPerWeek, targetBand, weekNutrition, weekPlanVsDone, zone2Min, weekRun, climbLoad, testPoints, calisthenicsStatus, daysBetween };
 });
