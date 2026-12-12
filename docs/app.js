@@ -158,13 +158,14 @@ function mkStep(sport, x) {
   if (x.load_kg != null) ch.push(['Load', isNum(x.load_kg) ? `${x.load_kg} kg` : dashes(x.load_kg)]);
   if (x.target) ch.push(['Target', dashes(x.target)]);
   const reps = isNum(x.reps) && x.reps > 1 ? x.reps : 1;
-  const dur = isNum(x.min) ? x.min * 60 : isNum(x.sec) ? x.sec : isNum(x.m) ? x.m * 1.3 : isNum(x.km) ? x.km * 330 : secOf(x.amt) || 60;
+  const own = isNum(x.min) ? x.min * 60 : isNum(x.sec) ? x.sec : isNum(x.m) ? x.m * 1.3 : isNum(x.km) ? x.km * 330 : secOf(x.amt);
   const restS = isNum(x.rest_sec) ? x.rest_sec : secOf(x.rest);
   const rest = x.rest || (isNum(x.rest_sec) ? secTxt(x.rest_sec) : '');
   const kind = WK_KIND[x.kind] ? x.kind : 'work';
+  const time = Calc.repeatTime({ kind, text: x.text, reps, sec: own, rest: restS });
   const rpeN = parseFloat(String(x.rpe ?? '').split(/[-–]/).pop());
   const lvl = z || (isNum(rpeN) ? Math.max(1, Math.min(5, Math.round(rpeN / 2))) : { warmup: 1.6, cooldown: 1.2, recovery: 1.2, drills: 2.2, steady: 2.4, set: 3, mobility: 1.4, strength: 3, hangboard: 4, climb: 3.4, project: 4.2, work: 4 }[kind]);
-  return { kind, kl: x.label || x.kl || '', amt: x.amt || '', text: x.text || '', ch, rest, restS, note: x.note || '', reps, dur, lvl, z };
+  return { kind, kl: x.label || x.kl || '', amt: x.amt || '', text: x.text || '', ch, rest, note: x.note || '', reps, time, lvl, z };
 }
 function wkOf(s) {
   const w = s.workout, sp = s.sport;
@@ -256,9 +257,9 @@ const stepCol = x => x.kind === 'strength' ? 'var(--strength)' : x.kind === 'mob
 // Intensity graph, like the watch's workout screen: width = time, height = effort, colour = zone.
 function wkProfile(steps) {
   const segs = [];
-  for (const x of steps) for (let i = 0; i < x.reps; i++) {
-    segs.push({ d: x.dur, l: x.lvl, c: stepCol(x) });
-    if (x.restS && i < x.reps - 1) segs.push({ d: x.restS, l: .7, c: '#475569' });
+  for (const x of steps) for (let i = 0, t = x.time; i < t.n; i++) {
+    segs.push({ d: t.dur, l: x.lvl, c: stepCol(x) });
+    if (t.rest && i < t.n - 1) segs.push({ d: t.rest, l: .7, c: '#475569' });
   }
   const tot = segs.reduce((a, s) => a + s.d, 0); if (!tot || segs.length < 2) return '';
   let xx = 0;

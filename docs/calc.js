@@ -126,5 +126,21 @@
     return arr(vals).filter(isNum).length <= max;
   }
 
-  return { showDots, movingAvg, rateKgPerWeek, targetBand, weekNutrition, weekPlanVsDone, zone2Min, weekRun, climbLoad, testPoints, calisthenicsStatus, daysBetween };
+  // Time of one workout step for the intensity graph, in seconds: n repeats of dur, with rest between repeats.
+  // step: {kind, text, reps, sec: own time per repeat or null, rest: rest seconds}.
+  // Without numeric reps or own time, climbing-type steps read a count from text ("10-12 quality attempts" -> 11).
+  // Without own time, a climbing block with a rest uses the rest as the time per attempt (then no separate rest).
+  const COUNT_RE = /(?<![\w.–-])(\d+)(?:\s*[-–]\s*(\d+))?\s+(?:(?!(?:min|mins|sec|secs|s|m)\b)[a-z]+\s+){0,2}(?:attempts?|tries|try|reps?|boulders?|problems?|hangs?|sets?|rounds?)\b/i;
+  function repeatTime(step) {
+    const { kind, text, reps, sec } = step || {}, own = isNum(sec) && sec > 0 ? sec : null;
+    let n = isNum(reps) && reps > 1 ? reps : 1, rest = isNum(step && step.rest) && step.rest > 0 ? step.rest : 0, dur = own ?? 60;
+    if (n === 1 && own == null && ['project', 'climb', 'drills', 'hangboard'].includes(kind)) {
+      const m = COUNT_RE.exec(String(text || ''));
+      if (m) n = Math.max(1, Math.round(m[2] ? (+m[1] + +m[2]) / 2 : +m[1]));
+    }
+    if (own == null && rest && (kind === 'project' || kind === 'climb')) { dur = rest; rest = 0; }
+    return { n, dur, rest, total: n * dur + (n - 1) * rest };
+  }
+
+  return { repeatTime, showDots, movingAvg, rateKgPerWeek, targetBand, weekNutrition, weekPlanVsDone, zone2Min, weekRun, climbLoad, testPoints, calisthenicsStatus, daysBetween };
 });

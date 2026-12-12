@@ -205,3 +205,26 @@ test('showDots counts plotted values, not x slots', () => {
   assert.equal(C.showDots([null, 'x', NaN]), true);
   assert.equal(C.showDots(undefined), true);
 });
+
+test('repeatTime: the real 2026-12-12 projecting step gets its full time', () => {
+  // {kind:"project", text:"10-12 quality attempts", rest:"3-4 min", rest_sec:210}: no own time, no numeric reps
+  const t = C.repeatTime({ kind: 'project', text: '10-12 quality attempts', sec: null, rest: 210 });
+  assert.deepEqual(t, { n: 11, dur: 210, rest: 0, total: 11 * 210 }); // the rest is the time per attempt, not counted twice
+});
+
+test('repeatTime: counts in text, rests between repeats, defaults', () => {
+  assert.equal(C.repeatTime({ kind: 'climb', text: '15-20 boulders', sec: null, rest: 0 }).total, 18 * 60); // 17.5 rounds to 18
+  assert.deepEqual(C.repeatTime({ kind: 'drills', text: '10-12 full tries', sec: null, rest: 30 }), { n: 11, dur: 60, rest: 30, total: 11 * 60 + 10 * 30 });
+  assert.deepEqual(C.repeatTime({ kind: 'hangboard', text: '6 hangs', sec: null, rest: 120 }), { n: 6, dur: 60, rest: 120, total: 6 * 60 + 5 * 120 });
+  assert.deepEqual(C.repeatTime({ kind: 'project', text: 'limit boulders', sec: null, rest: 180 }), { n: 1, dur: 180, rest: 0, total: 180 });
+});
+
+test('repeatTime: own time and numeric reps keep working; grades, rest text and strength sets are not counts', () => {
+  assert.deepEqual(C.repeatTime({ kind: 'hangboard', text: '6 hangs', reps: 2, sec: 7, rest: 180 }), { n: 2, dur: 7, rest: 180, total: 194 });
+  assert.equal(C.repeatTime({ kind: 'project', text: '10-12 attempts', sec: 1800, rest: 210 }).total, 1800);
+  assert.equal(C.repeatTime({ kind: 'warmup', text: '10 min easy', sec: 600, rest: 0 }).total, 600);
+  assert.equal(C.repeatTime({ kind: 'project', text: 'V5-6 problems', sec: null, rest: 0 }).n, 1);
+  assert.equal(C.repeatTime({ kind: 'climb', text: '3-4 min rest between attempts', sec: null, rest: 0 }).n, 1);
+  assert.equal(C.repeatTime({ kind: 'strength', text: '4 sets of rows', sec: null, rest: 90 }).total, 60);
+  assert.equal(C.repeatTime({ kind: 'work', text: '5 rounds', sec: null, rest: 0 }).n, 1);
+});
