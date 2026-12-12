@@ -214,7 +214,7 @@ test('repeatTime: the real 2026-12-12 projecting step gets its full time', () =>
 
 test('repeatTime: counts in text, rests between repeats, defaults', () => {
   assert.equal(C.repeatTime({ kind: 'climb', text: '15-20 boulders', sec: null, rest: 0 }).total, 18 * 60); // 17.5 rounds to 18
-  assert.deepEqual(C.repeatTime({ kind: 'drills', text: '10-12 full tries', sec: null, rest: 30 }), { n: 11, dur: 60, rest: 30, total: 11 * 60 + 10 * 30 });
+  assert.deepEqual(C.repeatTime({ kind: 'drills', sport: 'climb', text: '10-12 full tries', sec: null, rest: 30 }), { n: 11, dur: 60, rest: 30, total: 11 * 60 + 10 * 30 });
   assert.deepEqual(C.repeatTime({ kind: 'hangboard', text: '6 hangs', sec: null, rest: 120 }), { n: 6, dur: 60, rest: 120, total: 6 * 60 + 5 * 120 });
   assert.deepEqual(C.repeatTime({ kind: 'project', text: 'limit boulders', sec: null, rest: 180 }), { n: 1, dur: 180, rest: 0, total: 180 });
 });
@@ -227,4 +227,32 @@ test('repeatTime: own time and numeric reps keep working; grades, rest text and 
   assert.equal(C.repeatTime({ kind: 'climb', text: '3-4 min rest between attempts', sec: null, rest: 0 }).n, 1);
   assert.equal(C.repeatTime({ kind: 'strength', text: '4 sets of rows', sec: null, rest: 90 }).total, 60);
   assert.equal(C.repeatTime({ kind: 'work', text: '5 rounds', sec: null, rest: 0 }).n, 1);
+});
+
+test('repeatTime: full time units, spaced grade ranges and hyphenated modifiers', () => {
+  assert.equal(C.repeatTime({ kind: 'climb', text: '60 seconds between attempts', sec: null, rest: 0 }).n, 1);
+  assert.equal(C.repeatTime({ kind: 'climb', text: '2 minutes rest between attempts', sec: null, rest: 0 }).n, 1);
+  assert.equal(C.repeatTime({ kind: 'project', text: 'V5 – 6 problems', sec: null, rest: 0 }).n, 1);
+  assert.equal(C.repeatTime({ kind: 'project', text: 'V5 - 6 problems', sec: null, rest: 0 }).n, 1);
+  assert.equal(C.repeatTime({ kind: 'project', text: 'Projects – 6 problems', sec: null, rest: 0 }).n, 6); // a dash after a word is not a range
+  assert.equal(C.repeatTime({ kind: 'project', text: '10-12 high-quality attempts', sec: null, rest: 0 }).n, 11);
+});
+
+test('repeatTime: explicit numeric reps win over the text, even reps 1', () => {
+  // stepOf/wkOf pass the original reps; a step with reps: 1 labeled "6 hangs" is one repeat
+  assert.equal(C.repeatTime({ kind: 'hangboard', text: '6 hangs', reps: 1, sec: null, rest: 120 }).n, 1);
+  assert.equal(C.repeatTime({ kind: 'hangboard', text: '6 hangs', reps: null, sec: null, rest: 120 }).n, 6);
+});
+
+test('repeatTime: an explicit zero time stays zero; missing time is 60 s', () => {
+  assert.deepEqual(C.repeatTime({ kind: 'drills', sport: 'climb', text: 'drills', sec: 0, rest: 0 }), { n: 1, dur: 0, rest: 0, total: 0 });
+  assert.equal(C.repeatTime({ kind: 'drills', sport: 'climb', text: 'drills', sec: null, rest: 0 }).total, 60);
+  assert.equal(C.repeatTime({ kind: 'work', text: 'x', sec: -5, rest: 0 }).total, 60); // negative is not a time
+});
+
+test('repeatTime: drills read counts from text only in climbing sessions', () => {
+  assert.equal(C.repeatTime({ kind: 'drills', sport: 'run', text: 'reps of A-skips', reps: null, sec: null, rest: 0 }).n, 1);
+  assert.equal(C.repeatTime({ kind: 'drills', sport: 'run', text: '6 reps of A-skips', sec: null, rest: 0 }).n, 1);
+  assert.equal(C.repeatTime({ kind: 'drills', sport: 'climb', text: '6 reps of footwork', sec: null, rest: 0 }).n, 6);
+  assert.equal(C.repeatTime({ kind: 'hangboard', sport: 'strength', text: '6 hangs', sec: null, rest: 0 }).n, 6); // climbing kinds keep inferring
 });

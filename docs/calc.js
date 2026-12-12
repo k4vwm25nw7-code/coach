@@ -127,14 +127,17 @@
   }
 
   // Time of one workout step for the intensity graph, in seconds: n repeats of dur, with rest between repeats.
-  // step: {kind, text, reps, sec: own time per repeat or null, rest: rest seconds}.
-  // Without numeric reps or own time, climbing-type steps read a count from text ("10-12 quality attempts" -> 11).
+  // step: {kind, sport, text, reps: the step's own reps or null, sec: own time per repeat (0 is kept) or null, rest: rest seconds}.
+  // Without numeric reps or own time, climbing-type steps read a count from text ("10-12 quality attempts" -> 11);
+  // drills only in climbing sessions. Not counts: "60 seconds between attempts", grade ranges ("V5 – 6 problems").
   // Without own time, a climbing block with a rest uses the rest as the time per attempt (then no separate rest).
-  const COUNT_RE = /(?<![\w.–-])(\d+)(?:\s*[-–]\s*(\d+))?\s+(?:(?!(?:min|mins|sec|secs|s|m)\b)[a-z]+\s+){0,2}(?:attempts?|tries|try|reps?|boulders?|problems?|hangs?|sets?|rounds?)\b/i;
+  const TIME_WORD = '(?:min|mins|minutes?|sec|secs|seconds?|s|m|h|hrs?|hours?)';
+  const COUNT_RE = new RegExp('(?<![\\w.–-])(?<!\\d\\s*[–-]\\s*)(\\d+)(?:\\s*[-–]\\s*(\\d+))?\\s+(?:(?!' + TIME_WORD + '\\b)[a-z]+(?:-[a-z]+)*\\s+){0,2}(?:attempts?|tries|try|reps?|boulders?|problems?|hangs?|sets?|rounds?)\\b', 'i');
   function repeatTime(step) {
-    const { kind, text, reps, sec } = step || {}, own = isNum(sec) && sec > 0 ? sec : null;
+    const { kind, sport, text, reps, sec } = step || {}, own = isNum(sec) && sec >= 0 ? sec : null;
     let n = isNum(reps) && reps > 1 ? reps : 1, rest = isNum(step && step.rest) && step.rest > 0 ? step.rest : 0, dur = own ?? 60;
-    if (n === 1 && own == null && ['project', 'climb', 'drills', 'hangboard'].includes(kind)) {
+    const counts = ['project', 'climb', 'hangboard'].includes(kind) || (kind === 'drills' && sport === 'climb');
+    if (!isNum(reps) && own == null && counts) {
       const m = COUNT_RE.exec(String(text || ''));
       if (m) n = Math.max(1, Math.round(m[2] ? (+m[1] + +m[2]) / 2 : +m[1]));
     }

@@ -162,7 +162,7 @@ function mkStep(sport, x) {
   const restS = isNum(x.rest_sec) ? x.rest_sec : secOf(x.rest);
   const rest = x.rest || (isNum(x.rest_sec) ? secTxt(x.rest_sec) : '');
   const kind = WK_KIND[x.kind] ? x.kind : 'work';
-  const time = Calc.repeatTime({ kind, text: x.text, reps, sec: own, rest: restS });
+  const time = Calc.repeatTime({ kind, sport, text: x.text, reps: isNum(x.reps) ? x.reps : null, sec: own, rest: restS }); // the step's own reps: an explicit 1 is not inferred
   const rpeN = parseFloat(String(x.rpe ?? '').split(/[-–]/).pop());
   const lvl = z || (isNum(rpeN) ? Math.max(1, Math.min(5, Math.round(rpeN / 2))) : { warmup: 1.6, cooldown: 1.2, recovery: 1.2, drills: 2.2, steady: 2.4, set: 3, mobility: 1.4, strength: 3, hangboard: 4, climb: 3.4, project: 4.2, work: 4 }[kind]);
   return { kind, kl: x.label || x.kl || '', amt: x.amt || '', text: x.text || '', ch, rest, note: x.note || '', reps, time, lvl, z };
@@ -248,7 +248,7 @@ function stepOf(p, sport) {
   if (sport === 'swim' && amt && !/[a-z]$/i.test(amt)) amt += ' m';
   const kind = /warm/.test(all) ? 'warmup' : /cool/.test(all) ? 'cooldown' : /drill/.test(all) ? 'drills' : /×| x |@|max|hard|threshold|tempo|interval|effort/.test(all) ? 'work' : /\beasy\b|recover/.test(all) ? 'recovery' : 'steady';
   label = label.replace(/^(warm-?up|cool-?down)\b\s*/i, '').trim();
-  const rm = amt.match(/^(\d+)\s*×\s*(.+)$/), reps = rm ? +rm[1] : 1, one = rm ? rm[2] : amt;
+  const rm = amt.match(/^(\d+)\s*×\s*(.+)$/), reps = rm ? +rm[1] : null, one = rm ? rm[2] : amt;
   const om = one.match(/^([\d,.]+)\s*(min|sec|s|m|km)?$/i), n = om ? parseFloat(om[1].replace(',', '')) : null, u = om ? (om[2] || (sport === 'swim' ? 'm' : 'min')).toLowerCase() : null;
   return mkStep(sport, { ...o, kind, amt, text: label, target: tgt && tgt !== o.pace ? tgt : '', rest: rest ? dashes(rest) : '', note: note ? dashes(note) : '', reps,
     min: u === 'min' ? n : undefined, sec: u === 's' || u === 'sec' ? n : undefined, m: u === 'm' ? n : undefined, km: u === 'km' ? n : undefined });
