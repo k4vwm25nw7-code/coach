@@ -1951,8 +1951,8 @@ function mpDraw() {
   if (m.state === 'loading') html = `<div class="mpl">${th}<p role="status"><span class="mpsp" aria-hidden="true"></span>Finding the food…</p><p>This can take up to 30 seconds.</p></div>`;
   else if (m.state === 'error') html = `<div class="mpl">${th}<div class="msg err" role="alert">${esc(m.err)}</div>${m.b64 ? '<button class="btn ghost" type="button" data-mp="retry">Retry</button>' : ''}</div>`;
   else html = `<div class="mph">${th}<label><span>Meal</span><input id="mpName" type="text" maxlength="40" value="${esc(m.name)}" dir="auto"></label><label><span>Time</span><input id="mpTime" type="time" value="${esc(m.time)}"></label></div>
-    <div id="mpList">${m.items.map(mpRowHtml).join('') || MP_EMPTY}</div><div id="mpAdd">${mpAddHtml()}</div><div id="mpErr"></div>
-    <div class="mptot"><div class="mptl" id="mpTot"></div><button class="btn" type="button" id="mpSave" data-mp="save">Save meal</button></div>`;
+    <div id="mpList">${m.items.map(mpRowHtml).join('') || MP_EMPTY}</div><div id="mpAdd">${mpAddHtml()}</div>
+    <div class="mptot"><div id="mpErr"></div><div class="mptl" id="mpTot"></div><button class="btn" type="button" id="mpSave" data-mp="save">Save meal</button></div>`;
   el.innerHTML = `<div class="pn" role="dialog" aria-modal="true" aria-label="Meal from a photo" tabindex="-1"><div class="bar"><span class="ib0"></span><span class="grab"></span><button class="ib" type="button" data-mp="close" aria-label="Close">✕</button></div><h2 class="ddt">Meal from a photo</h2>${html}</div>`;
   el.hidden = false; document.body.style.overflow = 'hidden';
   mpSync();
