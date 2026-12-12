@@ -1,0 +1,55 @@
+name: Garmin sync
+
+# Every 10 minutes: if the app recorded a sync request (garmin-sync function, at most one per 15 min),
+# pull the last 3 days from Garmin and merge them into Coach through coach-api. Otherwise stop after one cheap call.
+# A manual run (workflow_dispatch) always syncs.
+# Secret: COACH_WRITE_KEY only. The Garmin tokens live in Postgres (garmin_tokens), read and saved through the function.
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: garmin-sync
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  sync:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      COACH_WRITE_KEY: ${{ secrets.COACH_WRITE_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+
+      # The system python3, stdlib only: nothing is installed when there is no request.
+      - name: Pending request?
+        id: pending
+        env:
+          FORCE: ${{ github.event_name == 'workflow_dispatch' }}
+        run: python3 scripts/garmin_sync.py pending
+
+      - uses: actions/setup-python@v5
+        if: steps.pending.outputs.run == 'true'
+        with:
+          python-version: '3.12'
+
+      - name: Install garminconnect
+        if: steps.pending.outputs.run == 'true'
+        run: pip install garminconnect==0.3.22
+
+      - name: Sync
+        id: sync
+        if: steps.pending.outputs.run == 'true'
+        run: python scripts/garmin_sync.py
+
+      # Always report how the run ended (also when setup failed), unless there was nothing to do.
+      # If the report itself fails, the job fails.
+      - name: Report result
+        if: always() && steps.pending.outputs.run != 'false'
+        env:
+          RESULT: ${{ steps.sync.outputs.result || (steps.pending.outputs.run == 'true' && 'setup_error' || 'error') }}
+        run: python3 scripts/garmin_sync.py done "$RESULT"

@@ -475,7 +475,7 @@ function scrToday() {
   const b = D.baselines || {};
   const mx = (l, v, sub, dd) => `<div${ddA(dd)}><small>${l}</small><b>${v ?? '—'}</b><span>${sub || '&nbsp;'}</span></div>`;
   const hrvD = isNum(m.hrv_overnight_ms) && isNum(m.hrv_7d_ms) ? Math.round(m.hrv_overnight_ms - m.hrv_7d_ms) : null;
-  return `<div class="rf"><div><h1>Today</h1><p class="h1s">${esc(fd(t, { weekday: 'long', day: 'numeric', month: 'long' }))}</p></div>${hasSess() ? refreshBtn() : ''}</div>
+  return `<div class="rf"><div><h1>Today</h1><p class="h1s">${esc(fd(t, { weekday: 'long', day: 'numeric', month: 'long' }))}</p></div>${hasSess() ? `<div style="text-align:right">${refreshBtn()}${gsTxt()}</div>` : ''}</div>
   ${massCard()}
   ${todayFood()}
   <h2>Recovery</h2>
@@ -2103,6 +2103,46 @@ function refreshBtn() {
   const c = localStorage.getItem(CKT), at = lastLoad || (c ? Date.parse(c) : 0);
   return `<button class="rfb${loading ? ' on' : ''}" id="todayRefresh" aria-label="Refresh data"${loading ? ' disabled' : ''}><span class="ic">↻</span><span class="tx">${loading ? 'Refreshing…' : at ? 'Updated ' + esc(sinceTxt(at)) : 'Refresh'}</span></button>`;
 }
+// Garmin sync: ask the server for a sync (it records at most one request per 15 min); a scheduled job picks requests
+// up every 10 min. While a request is pending, show "Syncing…" and poll the row until last_sync_at moves (about 12 min at most).
+const GS = { kick: 0, at: null, polling: false }; // at: last_sync_at from the server
+const GS_WAIT = 12 * 60000;
+const gsLabel = () => GS.polling ? 'Syncing…' : GS.at ? 'Garmin synced ' + sinceTxt(Date.parse(GS.at)) : '';
+const gsTxt = () => `<span class="sub" id="gsTxt">${esc(gsLabel())}</span>`;
+const gsShow = () => { const e = $('#gsTxt'); if (e) e.textContent = gsLabel(); };
+const gsRow = async c => (await c.from('garmin_sync').select('requested_at,last_sync_at,last_result').maybeSingle()).data;
+// How long a request made at `req` may still be waited for: pending if newer than the last sync and under 12 min old.
+const gsLeft = (req, last) => !req || (last && Date.parse(last) >= Date.parse(req)) ? 0 : GS_WAIT - (Date.now() - Date.parse(req));
+async function garminKick() {
+  if (SRC !== 'api' || !hasSess() || recovering || GS.polling || Date.now() - GS.kick < 60000) return;
+  GS.kick = Date.now();
+  try {
+    const c = await getSb();
+    const row = await gsRow(c);
+    if (row) { GS.at = row.last_sync_at; gsShow(); }
+    const left = gsLeft(row?.requested_at, row?.last_sync_at);
+    if (left > 0) return garminPoll(Math.max(left, 60000)); // a request is already pending (another tab, or a moment ago): join it
+    const { data, error } = await c.functions.invoke('garmin-sync', { body: { action: 'sync' } });
+    if (error || !data?.ok) return;
+    GS.at = data.last_sync_at; gsShow();
+    if (data.requested) garminPoll(GS_WAIT);
+  } catch {}
+}
+async function garminPoll(wait) {
+  if (GS.polling) return;
+  const was = GS.at ? Date.parse(GS.at) : 0, end = Date.now() + Math.min(wait, GS_WAIT);
+  GS.polling = true; gsShow();
+  try {
+    const c = await getSb();
+    while (Date.now() < end && hasSess()) {
+      await new Promise(r => setTimeout(r, 20000));
+      if (!hasSess()) break;
+      const row = await gsRow(c);
+      if (row?.last_sync_at && Date.parse(row.last_sync_at) !== was) { GS.at = row.last_sync_at; apiLoad(true); break; }
+    }
+  } catch {}
+  GS.polling = false; gsShow();
+}
 // One refresh for button and pull alike. If one is already running (for example the automatic one when the app opens),
 // wait for that one instead of ignoring the request. Says how it went.
 async function userRefresh(show) {
@@ -2189,6 +2229,7 @@ async function apiLoad1(quiet) {
     try { localStorage.setItem(CK, txt); localStorage.setItem(CKT, new Date().toISOString()); } catch {}
     loading = false;
     if (!same || !quiet || inflight?.loud) render();
+    if (!GS.kick) garminKick(); // the first load after opening asks for a Garmin sync
   } catch (e) {
     loading = false;
     if (gen !== loadGen) return;
@@ -2236,7 +2277,7 @@ if (CONFIGURED) {
     else if (b.id === 'logout') {
       loadGen++; loadAc?.abort(); inflight = null;
       try { await (await getSb()).auth.signOut({ scope: 'local' }); } catch {}
-      localStorage.removeItem(CK); localStorage.removeItem(CKT); UPD = []; lastLoad = 0; useSample(SAMPLE_NOTE);
+      localStorage.removeItem(CK); localStorage.removeItem(CKT); UPD = []; lastLoad = 0; GS.at = null; GS.kick = 0; useSample(SAMPLE_NOTE);
     }
   });
   // Pull down from the top of any screen to refresh (not while a detail sheet is open).
@@ -2256,7 +2297,8 @@ if (CONFIGURED) {
     setTimeout(() => { ptrHide(); busy = false; }, ok ? 900 : 1800);
   });
   // New coach data shows up when the app comes back to the front, and every 10 minutes while open.
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - lastLoad > 60000 && hasSess()) apiLoad(true); });
+  // New coach data shows up when the app comes back to the front (which also asks for a Garmin sync), and every 10 minutes while open.
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && hasSess()) { if (Date.now() - lastLoad > 60000) apiLoad(true); garminKick(); } });
   setInterval(() => { if (!document.hidden && hasSess()) apiLoad(true); }, 600000);
 }
 
@@ -2265,7 +2307,7 @@ document.querySelectorAll('nav.tabs a').forEach(a => a.addEventListener('click',
 // ---------- app updates ----------
 // GitHub lets phones keep old files for 10 minutes. On open and when coming back to the front,
 // check version.txt; if a newer version is out, refetch the page past the cache and reload once.
-const APP_V = '202612121032';
+const APP_V = '202612121044';
 async function checkUpdate() {
   if (!/^https?:/.test(location.protocol) || recovering || linkErr) return; // a reload would lose the recovery link
   try {
