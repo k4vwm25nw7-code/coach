@@ -173,5 +173,31 @@
     }));
   }
 
-  return { MEAL_BOUNDS, mealOutOfBounds, perGram, scaleItem, mealTotals, repeatTime, showDots, movingAvg, rateKgPerWeek, targetBand, weekNutrition, weekPlanVsDone, zone2Min, weekRun, climbLoad, testPoints, calisthenicsStatus, daysBetween };
+  // Garmin sync status. GS_WAIT: how long the app waits for a request (the 10-min schedule is the fallback).
+  const GS_WAIT = 12 * 60000, GS_FAST = 3 * 60000;
+  // How long a request made at `req` (ISO) may still be waited for at `now` (ms): pending while newer than the last
+  // sync and under GS_WAIT old. 0 when there is nothing to wait for.
+  function gsLeft(req, last, now) {
+    const r = Date.parse(req);
+    if (!req || isNaN(r)) return 0;
+    const l = Date.parse(last);
+    if (last && !isNaN(l) && l >= r) return 0;
+    return Math.max(0, GS_WAIT - (now - r));
+  }
+  // After the sync call: how long to poll. An accepted request waits the full time; a throttled answer whose request is
+  // still pending (another tab made it a moment ago) is joined for the rest of its time.
+  function gsAfterSync(data, now) {
+    if (!data || !data.ok) return 0;
+    return data.requested ? GS_WAIT : gsLeft(data.requested_at, data.last_sync_at, now);
+  }
+  // Poll every 10 s for the first 3 min (the dispatched run usually lands within a minute or two), then every 30 s.
+  const gsDelay = elapsed => elapsed < GS_FAST ? 10000 : 30000;
+  // p, or a rejection with Error('timeout') after ms (the timer is cleared either way).
+  function raceTimeout(p, ms) {
+    let t;
+    const late = new Promise((_, rej) => { t = setTimeout(() => rej(new Error('timeout')), Math.max(0, ms)); });
+    return Promise.race([p, late]).finally(() => clearTimeout(t));
+  }
+
+  return { MEAL_BOUNDS, mealOutOfBounds, perGram, scaleItem, mealTotals, repeatTime, showDots, movingAvg, rateKgPerWeek, targetBand, weekNutrition, weekPlanVsDone, zone2Min, weekRun, climbLoad, testPoints, calisthenicsStatus, daysBetween, GS_WAIT, gsLeft, gsAfterSync, gsDelay, raceTimeout };
 });

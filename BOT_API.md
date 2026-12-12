@@ -313,13 +313,16 @@ Estimate these from the meals and add them to the same `nutrition` object. The a
 
 ## Garmin sync
 
-When the athlete opens the app, it records a sync request (at most once per 15 min). A job that runs every 10 minutes picks it up, pulls today and the 2 days before from Garmin and sends one `merge` write.
+When the athlete opens the app, it records a sync request (at most once per 15 min) and starts the sync job right away (a job that also runs every 10 minutes picks up any request the immediate start missed). The job pulls today and the 2 days before from Garmin and sends one `merge` write.
 
 - **Daily fields it fills:** `rhr_bpm`, `hrv_overnight_ms`, `hrv_status`, `sleep_hours` (2 decimals), `sleep_score`, `body_battery_charged`, and, for finished days only, `nutrition.kcal_out`, `kcal_active` and `kcal_bmr`. Only when the stored value is missing or `null`: it never replaces a value you wrote.
 - **Sessions:** for runs, climbing, strength and yoga/mobility it fills `actual.min`, `avg_hr`, `max_hr` (and `km` for runs). A matching done session only gets the `actual` fields it lacks; a matching planned session becomes `done` and keeps its `start`. Otherwise it adds a new done session with `source: "garmin-sync"`.
+- **`garmin_id`** (sessions, optional): Garmin's activity id, a positive whole number. The sync sets it on every session it fills or adds, and uses it first to find that activity's session again. Keep it when you rewrite a session; don't copy it to another session. One activity fills at most one session.
+- **Matching order:** the session with that `garmin_id`; then a session with the same date, start and sport; then the first done, then the first planned session of that date and sport that has no `garmin_id` yet.
+- **`skipped` and `moved` are yours:** a session you marked `skipped` or `moved` is never changed by the sync, and an activity that matches it exactly is not imported.
 - It starts from the stored item and only fills values. It never removes a field and never writes `null`; your `note`, `nutrition`, `review`, `workout` and other fields stay.
 - So keep reading before writing: a daily or session item you send replaces the stored one, including what the sync added. The sync reads again right before its write, but a write of yours landing in that same second can still be lost.
-- **The `garmin-sync` function** (not for the coach; the app and the sync job use it): `sync` (the app's signed-in user), and with the write key `pending`, `done`, `tokens_get`, `tokens_put`. The Garmin tokens are stored server-side and are never readable from the browser.
+- **The `garmin-sync` function** (not for the coach; the app and the sync job use it): `sync` (the app's signed-in user; the reply has `dispatched: true` when the job was started at once), and with the write key `pending`, `done`, `tokens_get`, `tokens_put`. The Garmin tokens are stored server-side and are never readable from the browser.
 
 ## Limits
 

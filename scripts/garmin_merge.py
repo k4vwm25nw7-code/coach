@@ -73,11 +73,15 @@ def session_from_activity(act):
     if sport == 'run':
         dist = _num(act.get('distance'), 1)
         actual['km'] = round(dist / 1000, 2) if dist else None
-    return {
+    item = {
         'date': start[:10], 'start': start[11:16], 'sport': sport,
         'title': act.get('activityName') or sport.capitalize(), 'status': 'done',
         'actual': {k: v for k, v in actual.items() if v is not None}, 'source': 'garmin-sync',
     }
+    gid = act.get('activityId')
+    if isinstance(gid, int) and not isinstance(gid, bool) and gid > 0:
+        item['garmin_id'] = gid  # Garmin's activity id: links the session to its activity for later runs
+    return item
 
 
 def _merge_daily(old, new):
@@ -95,7 +99,7 @@ def _merge_daily(old, new):
 
 
 def _fill_session(old, new):
-    """Fills only the missing actual fields; a session that was not done becomes done (and keeps its start)."""
+    """Fills only the missing actual fields and garmin_id; a session that was not done becomes done (and keeps its start)."""
     item = copy.deepcopy(old)
     actual = item.get('actual') if isinstance(item.get('actual'), dict) else {}
     for k, v in new['actual'].items():
@@ -104,11 +108,26 @@ def _fill_session(old, new):
     if actual:
         item['actual'] = actual
     item['status'] = 'done'
+    if item.get('garmin_id') is None and new.get('garmin_id') is not None:
+        item['garmin_id'] = new['garmin_id']
     return item
 
 
+# Statuses only the coach sets: a session marked skipped or moved is never changed by an import.
+COACH_ONLY = ('skipped', 'moved')
+_SKIP = -1  # match result: the activity belongs to a session that must not be touched, so it is not imported either
+
+
 def merge(existing_data, daily_new, acts):
-    """Returns {"daily": [...], "sessions": [...]} with only the items that changed."""
+    """Returns {"daily": [...], "sessions": [...]} with only the items that changed.
+
+    One Garmin activity fills at most one session and one session takes at most one activity. Matching order:
+    1. the session that already holds the activity's garmin_id;
+    2. a session with the same date, start and sport (exact);
+    3. the first done, then the first planned session of that date and sport (fallback).
+    Steps 2 and 3 only consider sessions not linked to any activity yet, so a later activity can never take over an
+    earlier one's session. A skipped or moved session found in step 1 or 2 is left alone and the activity is skipped.
+    """
     data = existing_data or {}
     stored = {d.get('date'): d for d in data.get('daily') or [] if isinstance(d, dict)}
     out_daily = []
@@ -119,31 +138,55 @@ def merge(existing_data, daily_new, acts):
             out_daily.append(item)
 
     sessions = [s for s in data.get('sessions') or [] if isinstance(s, dict)]
-    news = [n for n in (session_from_activity(a) for a in acts or []) if n]
+    news, seen = [], set()
+    acts_new = [n for n in (session_from_activity(a) for a in acts or []) if n]
+    for new in sorted(acts_new, key=lambda n: (n['date'], n['start'])):
+        gid = new.get('garmin_id')
+        if gid is not None:
+            if gid in seen:
+                continue  # the same activity listed twice
+            seen.add(gid)
+        news.append(new)
     key = lambda s: (s.get('date'), s.get('start'), s.get('sport'))
     match = [None] * len(news)
     used = set()
-    # 1. Reserve every exact match (date, sport, start) first, so another activity cannot take it by fallback.
+
+    def take(n, i):
+        used.add(i)
+        match[n] = _SKIP if sessions[i].get('status') in COACH_ONLY else i
+
+    # 1. The session that already holds this activity's id.
     for n, new in enumerate(news):
-        i = next((i for i, s in enumerate(sessions) if i not in used and key(s) == key(new)), None)
+        gid = new.get('garmin_id')
+        if gid is None:
+            continue
+        i = next((i for i, s in enumerate(sessions) if i not in used and s.get('garmin_id') == gid), None)
         if i is not None:
-            match[n] = i
-            used.add(i)
-    # 2. Then the first done session of that date and sport, then the first planned one.
+            take(n, i)
+    free = lambda i: i not in used and sessions[i].get('garmin_id') is None
+    # 2. Every exact match (date, sport, start), reserved before any fallback.
+    for n, new in enumerate(news):
+        if match[n] is not None:
+            continue
+        i = next((i for i, s in enumerate(sessions) if free(i) and key(s) == key(new)), None)
+        if i is not None:
+            take(n, i)
+    # 3. Then the first done session of that date and sport, then the first planned one.
     for n, new in enumerate(news):
         if match[n] is not None:
             continue
         same = [i for i, s in enumerate(sessions)
-                if i not in used and s.get('date') == new['date'] and s.get('sport') == new['sport']]
+                if free(i) and s.get('date') == new['date'] and s.get('sport') == new['sport']]
         i = next((i for i in same if sessions[i].get('status') == 'done'), None)
         if i is None:
             i = next((i for i in same if sessions[i].get('status') == 'planned'), None)
         if i is not None:
-            match[n] = i
-            used.add(i)
+            take(n, i)
     changed = []
     for n, new in enumerate(news):
         i = match[n]
+        if i == _SKIP:
+            continue
         if i is None:
             if any(key(s) == key(new) for s in sessions):
                 continue  # same start minute as a session already taken: never send two items with one key
@@ -158,8 +201,9 @@ def merge(existing_data, daily_new, acts):
 
 
 def no_data_error(e):
-    """True when a garminconnect error only means "no data for this metric" (HTTP 404/204, empty body).
-    Auth, rate-limit and transport errors are not: the runner treats those as fatal."""
+    """True when a garminconnect error only means "no data for this metric": HTTP 404/204, a confirmed empty body,
+    or the library's explicit no-data error. Anything else (auth, rate limit, transport, an HTML page or truncated
+    JSON) is a failed fetch: the runner treats it as fatal, so the run does not report "ok"."""
     seen = set()
     while e is not None and id(e) not in seen:
         seen.add(id(e))
@@ -167,7 +211,8 @@ def no_data_error(e):
         if 'Authentication' in name or 'TooManyRequests' in name:
             return False
         if isinstance(e, ValueError) and name == 'JSONDecodeError':
-            return True  # empty or non-JSON body: nothing recorded
+            doc = getattr(e, 'doc', None)  # the text that failed to parse
+            return isinstance(doc, str) and not doc.strip()  # only an empty body means "nothing recorded"
         status = getattr(getattr(e, 'response', None), 'status_code', None)
         if status in (404, 204):
             return True

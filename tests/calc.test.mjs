@@ -291,3 +291,42 @@ test('mealTotals sums what is there: kcal whole, macros to one decimal', () => {
   assert.deepEqual(C.mealTotals([]), { kcal: null, protein_g: null, carbs_g: null, fat_g: null });
   assert.deepEqual(C.mealTotals(undefined), { kcal: null, protein_g: null, carbs_g: null, fat_g: null });
 });
+
+// Garmin status polling (review 2, items 7 and 8; immediate sync).
+const T0 = Date.parse('2026-12-12T10:00:00Z'), MIN = 60000;
+test('gsLeft: how long a pending request may still be waited for', () => {
+  assert.equal(C.gsLeft(null, null, T0), 0);
+  assert.equal(C.gsLeft('2026-12-12T09:58:00Z', '2026-12-12T09:59:00Z', T0), 0); // synced after the request
+  assert.equal(C.gsLeft('2026-12-12T09:58:00Z', null, T0), 10 * MIN);
+  assert.equal(C.gsLeft('2026-12-12T09:58:00Z', '2026-12-12T09:00:00Z', T0), 10 * MIN);
+  assert.equal(C.gsLeft('2026-12-12T09:40:00Z', null, T0), 0); // older than 12 min: given up
+  assert.equal(C.gsLeft('nonsense', null, T0), 0);
+});
+
+test('gsAfterSync: an accepted request waits the full time; a throttled one still pending is joined', () => {
+  assert.equal(C.gsAfterSync({ ok: true, requested: true, requested_at: '2026-12-12T10:00:00Z', last_sync_at: null }, T0), 12 * MIN);
+  // Another tab made the request a moment ago: this tab was throttled, but the request is still pending.
+  const other = { ok: true, requested: false, reason: 'throttled', requested_at: '2026-12-12T09:59:30Z', last_sync_at: '2026-12-12T09:00:00Z' };
+  assert.equal(C.gsAfterSync(other, T0), 11.5 * MIN);
+  assert.equal(C.gsAfterSync({ ...other, last_sync_at: null }, T0), 11.5 * MIN);
+  // Throttled, and the request was already served: nothing to wait for.
+  assert.equal(C.gsAfterSync({ ...other, last_sync_at: '2026-12-12T09:59:50Z' }, T0), 0);
+  assert.equal(C.gsAfterSync({ ok: false }, T0), 0);
+  assert.equal(C.gsAfterSync(null, T0), 0);
+});
+
+test('gsDelay: every 10 s for the first 3 min, then every 30 s', () => {
+  assert.equal(C.gsDelay(0), 10000);
+  assert.equal(C.gsDelay(3 * MIN - 1), 10000);
+  assert.equal(C.gsDelay(3 * MIN), 30000);
+  assert.equal(C.gsDelay(11 * MIN), 30000);
+});
+
+test('raceTimeout: the value when in time, a rejection at the deadline', async () => {
+  assert.equal(await C.raceTimeout(Promise.resolve(7), 1000), 7);
+  const t = Date.now();
+  await assert.rejects(C.raceTimeout(new Promise(() => {}), 30), /timeout/);
+  assert.ok(Date.now() - t < 1000);
+  await assert.rejects(C.raceTimeout(Promise.reject(new Error('x')), 1000), /x/);
+  await assert.rejects(C.raceTimeout(new Promise(() => {}), 0), /timeout/); // the deadline has passed already
+});
