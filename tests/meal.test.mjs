@@ -160,11 +160,16 @@ test('validateSave allows dates from today-2 to today+1 (UTC) and HH:MM times on
 
 test('buildMeal makes the stored meal: items as text, rounded totals, source photo', () => {
   const m = buildMeal(save({ items: [save().items[0], { name: ' Chicken ', grams: 150.4, kcal: 247.6, protein_g: 46.6, carbs_g: 0, fat_g: 5.4 }] }));
-  assert.deepEqual(m, { name: 'Lunch', time: '13:05', items: 'Rice 180 g, Chicken 150 g', kcal: 482, protein_g: 50.9, carbs_g: 51, fat_g: 5.9, source: 'photo' });
+  assert.deepEqual(m, { name: 'Lunch', time: '13:05', items: 'Rice 180 g, Chicken 150.4 g', kcal: 482, protein_g: 50.9, carbs_g: 51, fat_g: 5.9, source: 'photo' });
   assert.deepEqual(Object.keys(m), ['name', 'time', 'items', 'kcal', 'protein_g', 'carbs_g', 'fat_g', 'source']);
   const d = buildMeal(save({ name: '  ', time: undefined }));
   assert.equal(d.name, 'Meal');
   assert.equal('time' in d, false);
+});
+
+test('buildMeal keeps the submitted grams exactly in the items text', () => {
+  const it = (name, grams) => ({ name, grams, kcal: 10, protein_g: 0, carbs_g: 0, fat_g: 0 });
+  assert.equal(buildMeal(save({ items: [it('Salt', 1.5), it('Rice', 180), it('Oil', 2.4)] })).items, 'Salt 1.5 g, Rice 180 g, Oil 2.4 g');
 });
 
 const meal = { name: 'Lunch', time: '13:05', items: 'Rice 180 g', kcal: 300, protein_g: 20, carbs_g: 40, fat_g: 10, source: 'photo' };

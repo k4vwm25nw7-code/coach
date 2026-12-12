@@ -1803,7 +1803,7 @@ const MP_NET = "Can't reach the server. Check your connection and try again.";
 const MP_SLOW = 'No answer after 60 seconds. Check your connection and try again.';
 const MP_WAIT = 60000; // client timeout for analyze. Save has none, so a slow save is never sent twice.
 const MP_EMPTY = '<p class="sub">No foods left. Add one below.</p>';
-let MP = null; // {state: 'loading' | 'error' | 'items', thumb, b64, items: [{name, grams, per}], name, time, err, adding, mark}
+let MP = null; // {state: 'loading' | 'error' | 'items', thumb, b64, items: [{name, grams (null when the field is invalid), per}], name, time, err, unsure, adding, mark}
 let mpPending = null; // the save in flight. Module level, so closing and reopening the sheet cannot save a meal twice.
 let mpOpener = null, mpInert = []; // the button that opened the sheet; the background made inert while it is open
 function mealPhotoBtn() {
@@ -1849,18 +1849,21 @@ async function mpResize(file) {
   if (!blob || blob.size > MP_MAX) throw new Error('too large');
   return await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).replace(/^data:[^,]*,/, '')); r.onerror = no; r.readAsDataURL(blob); });
 }
-// ms: give up after that long (analyze only).
+// ms: give up after that long (analyze only). An error has unsure: true when the request may have reached the server
+// and done its work (network error, unreadable answer); a clean rejection ({ok: false, message}) or no request sent has not.
+const mpErr = (msg, unsure) => Object.assign(new Error(msg), { unsure });
 async function mpPost(body, ms) {
   const { data: { session } } = await (await getSb()).auth.getSession();
-  if (!session) throw new Error('Sign in again to add meals.');
+  if (!session) throw mpErr('Sign in again to add meals.', false);
   const ac = new AbortController(), to = ms ? setTimeout(() => ac.abort(), ms) : 0;
   try {
     let r;
     try { r = await fetch(`${SB_URL}/functions/v1/meal-photo`, { method: 'POST', headers: { apikey: SB_KEY, Authorization: `Bearer ${session.access_token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: ac.signal }); }
-    catch { throw new Error(ac.signal.aborted ? MP_SLOW : MP_NET); }
+    catch { throw mpErr(ac.signal.aborted ? MP_SLOW : MP_NET, true); }
     const j = await r.json().catch(() => null);
-    if (ac.signal.aborted) throw new Error(MP_SLOW);
-    if (!r.ok || !j?.ok) throw new Error(typeof j?.message === 'string' ? j.message : MP_NET);
+    if (ac.signal.aborted) throw mpErr(MP_SLOW, true);
+    if (j?.ok === false && typeof j.message === 'string') throw mpErr(j.message, false);
+    if (!r.ok || !j?.ok) throw mpErr(MP_NET, true);
     return j;
   } finally { clearTimeout(to); }
 }
@@ -1875,27 +1878,39 @@ async function mpAnalyze() {
   } catch (e) { if (MP !== m) return; m.state = 'error'; m.err = e.message; }
   mpDraw();
 }
-// A fresh read that starts after the write: wait for any read already running, then run another.
-async function mpRefresh() {
+// A fresh read that starts after the write: wait for any read already running, then run another. before() runs in
+// between, synchronously, so an older read that settles cannot undo what it sets.
+async function mpRefresh(before) {
   while (inflight) await inflight.catch(() => {});
+  before?.();
   await apiLoad();
 }
-async function mpSave() {
-  const m = MP; if (!m || mpPending || m.state !== 'items' || !m.items.length) return;
+const MP_UNSURE = "Not sure the meal was saved. Check Today's meals in Nutrition before saving again.";
+const mpGramsOk = g => isNum(g) && g >= Calc.MEAL_BOUNDS.grams[0] && g <= Calc.MEAL_BOUNDS.grams[1];
+// force: the "Save again anyway" button, the only way to save after an unsure failure.
+async function mpSave(force) {
+  const m = MP; if (!m || mpPending || m.state !== 'items' || !m.items.length || (m.unsure && !force)) return;
+  if (m.items.some(x => !mpGramsOk(x.grams))) return mpSync();
   const items = m.items.map(x => ({ name: x.name, ...Calc.scaleItem(x.per, x.grams) }));
   if (items.some(x => Calc.mealOutOfBounds(x).length)) return mpSync();
-  m.err = null;
-  const req = mpPending = mpPost({ action: 'save', date: today(), name: m.name.trim() || 'Meal', time: m.time || undefined, items });
+  m.err = null; m.unsure = false;
+  const date = today();
+  const req = mpPending = mpPost({ action: 'save', date, name: m.name.trim() || 'Meal', time: m.time || undefined, items });
   mpSync();
-  try { await req; } catch (e) { mpPending = null; if (MP === m) m.err = e.message; mpSync(); return; }
+  try { await req; } catch (e) {
+    mpPending = null;
+    if (MP === m) { m.err = e.unsure ? MP_UNSURE : e.message; m.unsure = !!e.unsure; }
+    mpSync();
+    if (e.unsure) mpRefresh().catch(() => {}); // the meal may be there: show the latest data
+    return;
+  }
   mpPending = null;
   if (MP === m) mpClose(); else mpSync(); // a sheet opened meanwhile gets its Save back
-  nutSel = today();
-  await mpRefresh();
+  await mpRefresh(() => { nutSel = date; });
 }
-const mpNums = x => { const v = Calc.scaleItem(x.per, x.grams); return `${kc(v.kcal) ?? '—'} kcal · P ${v.protein_g ?? '—'} · C ${v.carbs_g ?? '—'} · F ${v.fat_g ?? '—'}`; };
+const mpNums = x => { const v = mpGramsOk(x.grams) ? Calc.scaleItem(x.per, x.grams) : {}; return `${kc(v.kcal) ?? '—'} kcal · P ${v.protein_g ?? '—'} · C ${v.carbs_g ?? '—'} · F ${v.fat_g ?? '—'}`; };
 const mpRowHtml = (x, i) => `<div class="mpi" data-i="${i}"><div class="mpr"><b dir="auto">${esc(x.name)}</b><button class="ib" type="button" data-mp="del" aria-label="Remove ${esc(x.name)}">✕</button></div>
-  <div class="mpr"><div class="mpst"><button type="button" data-mp="minus" aria-label="10 g less">−</button><input type="number" inputmode="decimal" min="1" max="2000" step="any" value="${x.grams}" data-mg aria-label="Grams of ${esc(x.name)}"><span>g</span><button type="button" data-mp="plus" aria-label="10 g more">+</button></div><span class="mpn">${mpNums(x)}</span></div><p class="mpe" hidden></p></div>`;
+  <div class="mpr"><div class="mpst"><button type="button" data-mp="minus" aria-label="10 g less">−</button><input type="number" inputmode="decimal" min="1" max="2000" step="any" value="${mpGramsOk(x.grams) ? x.grams : ''}" data-mg aria-label="Grams of ${esc(x.name)}"><span>g</span><button type="button" data-mp="plus" aria-label="10 g more">+</button></div><span class="mpn">${mpNums(x)}</span></div><p class="mpe" hidden></p></div>`;
 function mpAddHtml() {
   const B = Calc.MEAL_BOUNDS, fld = (k, l, type, attrs) => `<label><span>${l}</span><input data-mf="${k}" type="${type}" ${attrs}></label>`;
   const nm = (k, l) => fld(k, l, 'number', `inputmode="decimal" min="${B[k][0]}" max="${B[k][1]}" step="any"`);
@@ -1907,21 +1922,25 @@ const mpSet = (el, html) => { if (el && el.innerHTML !== html) el.innerHTML = ht
 // In place: row error states (scaled values against the server's bounds), the total, the Save button and the save error.
 function mpSync() {
   const m = MP; if (!m || m.state !== 'items') return;
-  const B = Calc.MEAL_BOUNDS, sc = m.items.map(x => Calc.scaleItem(x.per, x.grams)), busy = !!mpPending;
+  // A row with blank or invalid grams has no values (null) and is an error until corrected.
+  const B = Calc.MEAL_BOUNDS, sc = m.items.map(x => mpGramsOk(x.grams) ? Calc.scaleItem(x.per, x.grams) : null), busy = !!mpPending;
   let bad = 0;
   document.querySelectorAll('#mpList .mpi').forEach((row, i) => {
-    const out = sc[i] ? Calc.mealOutOfBounds(sc[i]) : [], e = row.querySelector('.mpe');
-    row.classList.toggle('bad', !!out.length); if (out.length) bad++;
-    e.hidden = !out.length;
-    e.textContent = out.length ? `Out of range: ${out.map(k => `${k.replace('_g', ' g')} ${B[k][0]}–${B[k][1]}`).join(', ')}. Change the grams.` : '';
+    const out = sc[i] ? Calc.mealOutOfBounds(sc[i]) : [], noG = !!m.items[i] && !sc[i], e = row.querySelector('.mpe');
+    row.classList.toggle('bad', noG || !!out.length); if (noG || out.length) bad++;
+    e.hidden = !noG && !out.length;
+    e.textContent = noG ? `Enter grams, ${B.grams[0]}–${B.grams[1]}.`
+      : out.length ? `Out of range: ${out.map(k => `${k.replace('_g', ' g')} ${B[k][0]}–${B[k][1]}`).join(', ')}. Change the grams.` : '';
   });
   const t = Calc.mealTotals(sc);
   mpSet($('#mpTot'), `<span>Total</span><b>${kc(t.kcal) ?? '—'}<small> kcal</small></b><span>P ${t.protein_g ?? '—'} g · C ${t.carbs_g ?? '—'} g · F ${t.fat_g ?? '—'} g</span>`);
   const sv = $('#mpSave');
-  sv.disabled = busy || bad > 0 || !m.items.length;
+  sv.disabled = busy || bad > 0 || !m.items.length || !!m.unsure; // after an unsure failure, only "Save again anyway"
   sv.textContent = busy ? 'Saving…' : 'Save meal';
-  mpSet($('#mpErr'), bad ? '<p class="msg err">Fix the foods marked in red to save.</p>'
-    : m.err ? `<div class="msg err" role="alert">${esc(m.err)}</div><button class="btn ghost" type="button" data-mp="save"${busy ? ' disabled' : ''}>Retry</button>` : '');
+  const again = m.unsure ? `<button class="btn ghost" type="button" data-mp="saveforce"${busy || bad ? ' disabled' : ''}>Save again anyway</button>`
+    : `<button class="btn ghost" type="button" data-mp="save"${busy ? ' disabled' : ''}>Retry</button>`;
+  mpSet($('#mpErr'), bad ? `${m.unsure ? `<div class="msg err" role="alert">${esc(m.err)}</div>` : ''}<p class="msg err">Fix the foods marked in red to save.</p>`
+    : m.err ? `<div class="msg err" role="alert">${esc(m.err)}</div>${again}` : '');
 }
 // Full redraw, for state changes only.
 function mpDraw() {
@@ -1960,9 +1979,11 @@ document.addEventListener('click', e => {
   if (a === 'close') mpClose();
   else if (a === 'retry') mpAnalyze();
   else if (a === 'save') mpSave();
+  else if (a === 'saveforce') mpSave(true);
   else if (a === 'del') mpDel(i);
   else if ((a === 'minus' || a === 'plus') && x) {
-    x.grams = Math.max(1, Math.min(2000, Math.round((x.grams + (a === 'plus' ? 10 : -10)) * 10) / 10));
+    const g0 = mpGramsOk(x.grams) ? x.grams : 0; // from a blank field: + gives 10 g, − gives 1 g
+    x.grams = Math.max(1, Math.min(2000, Math.round((g0 + (a === 'plus' ? 10 : -10)) * 10) / 10));
     row.querySelector('[data-mg]').value = x.grams; row.querySelector('.mpn').textContent = mpNums(x); mpSync();
   }
   else if (a === 'add' || a === 'addno') {
@@ -1972,8 +1993,11 @@ document.addEventListener('click', e => {
   else if (a === 'addok') {
     // Exact values as entered: per-gram comes from the typed grams and kcal, so 1.5 g / 14 kcal stays 1.5 g / 14 kcal.
     const B = Calc.MEAL_BOUNDS, v = k => $(`#mp [data-mf="${k}"]`).value.trim();
-    const num = (k, dflt) => { const s = v(k), n = s === '' ? dflt : +s; return isNum(n) && n >= B[k][0] && n <= B[k][1] ? n : null; };
-    const it = { name: v('name'), grams: num('grams'), kcal: num('kcal'), protein_g: num('protein_g', 0), carbs_g: num('carbs_g', 0), fat_g: num('fat_g', 0) };
+    // Every value is required: blank is an error, an explicit 0 is fine.
+    const blank = ['kcal', 'protein_g', 'carbs_g', 'fat_g'].some(k => v(k) === '' || $(`#mp [data-mf="${k}"]`).validity?.badInput);
+    if (blank) { $('#mpFErr').textContent = 'Fill every value. Zero is fine.'; return; }
+    const num = k => { const s = v(k), n = s === '' ? NaN : +s; return isNum(n) && n >= B[k][0] && n <= B[k][1] ? n : null; };
+    const it = { name: v('name'), grams: num('grams'), kcal: num('kcal'), protein_g: num('protein_g'), carbs_g: num('carbs_g'), fat_g: num('fat_g') };
     if (!it.name || it.name.length > 60 || it.name.includes('\0') || it.name.isWellFormed?.() === false || Object.values(it).some(n => n === null)) { $('#mpFErr').textContent = 'Enter a name, grams (1–2000) and kcal (0–3000). Macros 0–300 g.'; return; }
     const item = { name: it.name, grams: it.grams, per: Calc.perGram(it) }, list = $('#mpList');
     MP.items.push(item); MP.adding = false;
@@ -1988,15 +2012,16 @@ document.addEventListener('input', e => {
   if (e.target.id === 'mpName') MP.name = e.target.value;
   else if (e.target.id === 'mpTime') MP.time = e.target.value;
   else if (e.target.matches('[data-mg]')) {
-    const row = e.target.closest('[data-i]'), x = MP.items[+row.dataset.i], g = +e.target.value;
-    if (!x || !e.target.value || !isNum(g)) return;
-    x.grams = Math.max(1, Math.min(2000, g));
+    // Blank, invalid or out of range: the row is an error (null grams), never the previous portion.
+    const row = e.target.closest('[data-i]'), x = MP.items[+row.dataset.i], s = e.target.value.trim(), g = s === '' || e.target.validity?.badInput ? NaN : +s;
+    if (!x) return;
+    x.grams = mpGramsOk(g) ? g : null;
     row.querySelector('.mpn').textContent = mpNums(x); mpSync();
   }
 });
 document.addEventListener('change', e => {
   if (e.target.id === 'mpFile') { const f = e.target.files?.[0]; e.target.value = ''; mpOpen(f); }
-  else if (MP && e.target.matches?.('#mp [data-mg]')) { const x = MP.items[+e.target.closest('[data-i]').dataset.i]; if (x) e.target.value = x.grams; }
+  else if (MP && e.target.matches?.('#mp [data-mg]')) { const x = MP.items[+e.target.closest('[data-i]').dataset.i]; if (x && mpGramsOk(x.grams)) e.target.value = x.grams; }
 });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && MP) mpClose(); });
 // Leaving this opening's history entry (Back, Forward, or Back after a reopen) closes the sheet.

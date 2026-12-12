@@ -138,9 +138,10 @@ export function validateSave(b, todayUtc) {
   return E;
 }
 
-// The stored meal (BOT_API meal shape): items as one text, totals rounded, source "photo". `save` passed validateSave.
+// The stored meal (BOT_API meal shape): items as one text with the grams exactly as submitted (1.5 g stays 1.5 g),
+// totals rounded, source "photo". `save` passed validateSave.
 export function buildMeal(save) {
-  const items = save.items.map(x => ({ ...x, name: x.name.trim(), grams: Math.round(x.grams) }));
+  const items = save.items.map(x => ({ ...x, name: x.name.trim() }));
   const sum = k => items.reduce((a, x) => a + x[k], 0);
   const m = { name: (save.name || '').trim() || 'Meal' };
   if (save.time != null) m.time = save.time;
