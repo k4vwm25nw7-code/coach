@@ -1862,7 +1862,7 @@ async function mpPost(body, ms) {
     catch { throw mpErr(ac.signal.aborted ? MP_SLOW : MP_NET, true); }
     const j = await r.json().catch(() => null);
     if (ac.signal.aborted) throw mpErr(MP_SLOW, true);
-    if (j?.ok === false && typeof j.message === 'string') throw mpErr(j.message, false);
+    if (j?.ok === false && typeof j.message === 'string') throw mpErr(j.message, r.status >= 500); // a 5xx may come after the write committed
     if (!r.ok || !j?.ok) throw mpErr(MP_NET, true);
     return j;
   } finally { clearTimeout(to); }
