@@ -1,0 +1,39 @@
+name: Garmin sync
+
+# Started by the garmin-sync edge function when the app opens (at most once per 15 min).
+# Pulls the last 3 days from Garmin and merges them into Coach through coach-api.
+# Secrets: GARMIN_TOKENS (garminconnect token JSON), COACH_WRITE_KEY, GH_DISPATCH_TOKEN (to save rotated tokens).
+on:
+  workflow_dispatch:
+
+concurrency: garmin-sync
+
+permissions:
+  contents: read
+
+jobs:
+  sync:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install garminconnect
+        run: pip install garminconnect==0.3.22
+
+      - name: Sync
+        env:
+          GARMIN_TOKENS: ${{ secrets.GARMIN_TOKENS }}
+          COACH_WRITE_KEY: ${{ secrets.COACH_WRITE_KEY }}
+        run: python scripts/garmin_sync.py
+
+      - name: Save rotated Garmin tokens
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GH_DISPATCH_TOKEN }}
+        run: |
+          if [ -s "$RUNNER_TEMP/tok" ]; then gh secret set GARMIN_TOKENS --repo "$GITHUB_REPOSITORY" < "$RUNNER_TEMP/tok"; rm -f "$RUNNER_TEMP/tok"; fi

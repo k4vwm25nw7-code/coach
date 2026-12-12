@@ -3,3 +3,7 @@ project_id = "coach"
 # The function does its own Bearer-key check, so Supabase must not require a user JWT.
 [functions.coach-api]
 verify_jwt = false
+
+# The function checks the user's JWT itself (and the write key for "done").
+[functions.garmin-sync]
+verify_jwt = false

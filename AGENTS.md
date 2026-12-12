@@ -16,11 +16,15 @@ A personal training dashboard built around the athlete's goals: mass gain and nu
   - Data: supabase-js (loaded from a pinned CDN URL, only when configured) handles sign-in (the login form) and password recovery ("Forgot password?" emails a link back to the site; `recovering` and the `recovery` screen handle it, and `checkUpdate` and `apiLoad` stay out of its way); `apiLoad` reads the session and the data through row level security.
 - `docs/sample.js`: made-up sample data, shown when signed out or not configured.
 - `docs/config.js`: `SUPABASE_URL`, `SUPABASE_ANON_KEY` (both public) and `APP_LOCATION` (for weather).
-- `supabase/config.toml`: project config. `coach-api` has `verify_jwt = false` because it checks its own Bearer key.
+- `supabase/config.toml`: project config. `coach-api` and `garmin-sync` have `verify_jwt = false` because they check the caller themselves.
 - `supabase/migrations/`: the schema, RLS policies and the `coach_write` / `coach_read` / `coach_delete` functions.
 - `supabase/functions/coach-api/`: the Edge Function (Deno). Actions: `ping`, `read`, `write`, `delete`. `validate.js` is pure ESM (`validate`, `validateDelete`, key checks) so node can test it; `index.ts` is the HTTP part.
-- `tests/`: `node --test` tests for `validate.js` and `docs/calc.js`.
+- `supabase/functions/garmin-sync/`: the Edge Function behind "sync with Garmin on open". Actions: `sync` (the signed-in Coach user's JWT; starts the workflow at most once per 15 min) and `done` (Bearer write key; the workflow reports how a run ended). `throttle.js` is pure ESM (`isCoachUser`, `nextAllowed`, `decide`, `reply`); `index.ts` is the HTTP part. The `garmin_sync` table and the `garmin_sync_claim` / `garmin_sync_done` functions are in `20261212130000_garmin_sync.sql`.
+- `scripts/garmin_merge.py`: pure, stdlib-only mapping of raw Garmin data to daily and session items, and the merge that keeps every coach field. `scripts/garmin_sync.py`: the thin runner (garminconnect, coach-api `read` and one `merge` write).
+- `docs/app.js` Garmin status: `garminKick` (after the first load and on focus, at most once a minute), `garminPoll` and `GS`; shown next to the refresh button on Today.
+- `tests/`: `node --test` tests for `validate.js`, `docs/calc.js` and `throttle.js`; Python `unittest` tests for `garmin_merge.py`.
 - `.github/workflows/backup.yml`: weekly encrypted database backup.
+- `.github/workflows/garmin-sync.yml`: the Garmin sync run (`workflow_dispatch` only). It saves rotated Garmin tokens back to the `GARMIN_TOKENS` secret.
 - `BOT_API.md`: the data format and endpoint the coach uses. **This is the data contract.** When you add a field to the app, document it here.
 - `DATA_EXAMPLE.json`: a small example of that data.
 - `COACH_START.md`: the start message for the AI coach.
@@ -41,7 +45,8 @@ A personal training dashboard built around the athlete's goals: mass gain and nu
 
 ## Test locally
 ```bash
-node --test                          # validation and key-check tests
+node --test                          # validation, key-check and throttle tests
+python3 -m unittest discover -s tests -p 'test_*.py'   # Garmin merge tests
 cd docs && python3 -m http.server 8000
 ```
 Open http://localhost:8000. Signed out (or with `SUPABASE_URL` empty), the app shows sample data.
@@ -49,8 +54,11 @@ Open http://localhost:8000. Signed out (or with `SUPABASE_URL` empty), the app s
 ## Deploying
 The operator runs these (they need the Supabase CLI and a logged-in session); AI editors only write the files.
 - **Migrations:** `supabase link --project-ref xkppkbvjpaxaoskpqkyy`, then `supabase db push`. Never edit an applied migration; add a new one.
-- **Function:** `supabase functions deploy coach-api`.
-- **Function secrets:** `supabase secrets set COACH_WRITE_KEY=... COACH_USER_ID=...` (`SYNC_WRITE_KEY` is optional). `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` are provided automatically.
+- **Functions:** `supabase functions deploy coach-api` and `supabase functions deploy garmin-sync`.
+- **Function secrets:** `supabase secrets set COACH_WRITE_KEY=... COACH_USER_ID=... GH_DISPATCH_TOKEN=... GH_REPO=owner/repo` (`SYNC_WRITE_KEY` is optional). `SUPABASE_URL`, `SUPABASE_ANON_KEY` and `SUPABASE_SERVICE_ROLE_KEY` are provided automatically.
+- **Actions secrets** (GitHub → Settings → Secrets → Actions): `GARMIN_TOKENS` (the JSON from garminconnect's `client.dumps()`), `COACH_WRITE_KEY` and `GH_DISPATCH_TOKEN`.
+- **`GH_DISPATCH_TOKEN`** must be a fine-grained PAT limited to this repo, with Actions: write and Secrets: write. It starts the workflow and saves rotated Garmin tokens.
+- The Garmin sync dispatch works only once `garmin-sync.yml` is on `main`.
 
 ## Publishing
 GitHub Pages serves the `docs/` folder of the `main` branch (Settings → Pages → Deploy from a branch → main, /docs). To publish a change: run `./bump.sh`, then commit and push to `main`. The site updates in about a minute.

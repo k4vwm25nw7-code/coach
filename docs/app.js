@@ -475,7 +475,7 @@ function scrToday() {
   const b = D.baselines || {};
   const mx = (l, v, sub, dd) => `<div${ddA(dd)}><small>${l}</small><b>${v ?? '—'}</b><span>${sub || '&nbsp;'}</span></div>`;
   const hrvD = isNum(m.hrv_overnight_ms) && isNum(m.hrv_7d_ms) ? Math.round(m.hrv_overnight_ms - m.hrv_7d_ms) : null;
-  return `<div class="rf"><div><h1>Today</h1><p class="h1s">${esc(fd(t, { weekday: 'long', day: 'numeric', month: 'long' }))}</p></div>${hasSess() ? refreshBtn() : ''}</div>
+  return `<div class="rf"><div><h1>Today</h1><p class="h1s">${esc(fd(t, { weekday: 'long', day: 'numeric', month: 'long' }))}</p></div>${hasSess() ? `<div style="text-align:right">${refreshBtn()}${gsTxt()}</div>` : ''}</div>
   ${massCard()}
   ${todayFood()}
   <h2>Recovery</h2>
@@ -1868,6 +1868,35 @@ function refreshBtn() {
   const c = localStorage.getItem(CKT), at = lastLoad || (c ? Date.parse(c) : 0);
   return `<button class="rfb${loading ? ' on' : ''}" id="todayRefresh" aria-label="Refresh data"${loading ? ' disabled' : ''}><span class="ic">↻</span><span class="tx">${loading ? 'Refreshing…' : at ? 'Updated ' + esc(sinceTxt(at)) : 'Refresh'}</span></button>`;
 }
+// Garmin sync: ask the server to pull the last 3 days from Garmin (it allows one sync per 15 min), then poll until it is done.
+const GS = { kick: 0, at: null, polling: false }; // at: last_sync_at from the server
+const gsLabel = () => GS.polling ? 'Syncing…' : GS.at ? 'Garmin synced ' + sinceTxt(Date.parse(GS.at)) : '';
+const gsTxt = () => `<span class="sub" id="gsTxt">${esc(gsLabel())}</span>`;
+const gsShow = () => { const e = $('#gsTxt'); if (e) e.textContent = gsLabel(); };
+async function garminKick() {
+  if (SRC !== 'api' || !hasSess() || recovering || Date.now() - GS.kick < 60000) return;
+  GS.kick = Date.now();
+  try {
+    const { data, error } = await (await getSb()).functions.invoke('garmin-sync', { body: { action: 'sync' } });
+    if (error || !data?.ok) return;
+    GS.at = data.last_sync_at; gsShow();
+    if (data.dispatched) garminPoll();
+  } catch {}
+}
+async function garminPoll() {
+  if (GS.polling) return;
+  const was = GS.at ? Date.parse(GS.at) : 0;
+  GS.polling = true; gsShow();
+  try {
+    const c = await getSb();
+    for (let i = 0; i < 9 && hasSess(); i++) {
+      await new Promise(r => setTimeout(r, 20000));
+      const { data } = await c.from('garmin_sync').select('last_sync_at').maybeSingle();
+      if (data?.last_sync_at && Date.parse(data.last_sync_at) !== was) { GS.at = data.last_sync_at; apiLoad(true); break; }
+    }
+  } catch {}
+  GS.polling = false; gsShow();
+}
 // One refresh for button and pull alike. If one is already running (for example the automatic one when the app opens),
 // wait for that one instead of ignoring the request. Says how it went.
 async function userRefresh(show) {
@@ -1954,6 +1983,7 @@ async function apiLoad1(quiet) {
     try { localStorage.setItem(CK, txt); localStorage.setItem(CKT, new Date().toISOString()); } catch {}
     loading = false;
     if (!same || !quiet || inflight?.loud) render();
+    if (!GS.kick) garminKick(); // the first load after opening asks for a Garmin sync
   } catch (e) {
     loading = false;
     if (gen !== loadGen) return;
@@ -2001,7 +2031,7 @@ if (CONFIGURED) {
     else if (b.id === 'logout') {
       loadGen++; loadAc?.abort(); inflight = null;
       try { await (await getSb()).auth.signOut({ scope: 'local' }); } catch {}
-      localStorage.removeItem(CK); localStorage.removeItem(CKT); UPD = []; lastLoad = 0; useSample(SAMPLE_NOTE);
+      localStorage.removeItem(CK); localStorage.removeItem(CKT); UPD = []; lastLoad = 0; GS.at = null; GS.kick = 0; useSample(SAMPLE_NOTE);
     }
   });
   // Pull down from the top of any screen to refresh (not while a detail sheet is open).
@@ -2020,8 +2050,8 @@ if (CONFIGURED) {
     const ok = await userRefresh((txt, spin, good) => ptrShow(PULL, txt, spin, good));
     setTimeout(() => { ptrHide(); busy = false; }, ok ? 900 : 1800);
   });
-  // New coach data shows up when the app comes back to the front, and every 10 minutes while open.
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - lastLoad > 60000 && hasSess()) apiLoad(true); });
+  // New coach data shows up when the app comes back to the front (which also asks for a Garmin sync), and every 10 minutes while open.
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && hasSess()) { if (Date.now() - lastLoad > 60000) apiLoad(true); garminKick(); } });
   setInterval(() => { if (!document.hidden && hasSess()) apiLoad(true); }, 600000);
 }
 
@@ -2030,7 +2060,7 @@ document.querySelectorAll('nav.tabs a').forEach(a => a.addEventListener('click',
 // ---------- app updates ----------
 // GitHub lets phones keep old files for 10 minutes. On open and when coming back to the front,
 // check version.txt; if a newer version is out, refetch the page past the cache and reload once.
-const APP_V = '202612120945';
+const APP_V = '202612121021';
 async function checkUpdate() {
   if (!/^https?:/.test(location.protocol) || recovering || linkErr) return; // a reload would lose the recovery link
   try {
