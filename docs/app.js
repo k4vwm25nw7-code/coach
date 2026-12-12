@@ -1753,7 +1753,7 @@ function scrFood() {
     <div><small>Protein</small><b>${N.protein != null ? Math.round(N.protein) : '—'}</b><span>${T7.protein != null ? `of ${Math.round(T7.protein)} g` : 'g / day'}</span></div>
     <div><small>Weight</small><b>${kgw(rate) ?? '—'}</b><span>kg / week</span></div>
     <div><small>Logged</small><b>${N.days}/7</b><span>days</span></div></div></section>`;
-  if (!ds.length) return head + `<div class="card nempty" style="margin-top:12px"><div class="ne">🍽️</div><b>No nutrition data yet</b><p>At the end of each day, tell the coach what you ate. The coach compares it with the calories Garmin says you burned, and the day shows up here.</p></div>`;
+  if (!ds.length) return head + mealPhotoBtn() + `<div class="card nempty" style="margin-top:12px"><div class="ne">🍽️</div><b>No nutrition data yet</b><p>At the end of each day, tell the coach what you ate. The coach compares it with the calories Garmin says you burned, and the day shows up here.</p></div>`;
   if (!ds.some(x => x.date === nutSel)) nutSel = ds[ds.length - 1].date;
   const i = ds.findIndex(x => x.date === nutSel), x = ds[i], n = x.nutrition, t = n.targets || {}, T = nutTargets(n);
   const b = nutBal(n), S = nutState(n), mxK = Math.max(n.kcal_in || 0, n.kcal_out || 0, 1);
@@ -1767,7 +1767,7 @@ function scrFood() {
   const meals = arr(n.meals).filter(m => m && typeof m === 'object');
   const last = ds.slice(-14), wk = ds.slice(-7);
   const avgB = avg(wk.map(d => nutBal(d.nutrition))), defD = wk.filter(d => nutState(d.nutrition)?.st === 'deficit').length, avgP = avg(wk.map(d => d.nutrition.protein_g));
-  return head + `
+  return head + mealPhotoBtn() + `
   <h2>Day by day</h2>
   <div class="wnav"><button data-nmove="-1" aria-label="Previous day"${i <= 0 ? ' disabled' : ''}>‹</button><div class="mid"><b>${esc(fd(x.date, { weekday: 'long' }))}</b><span class="sub">${esc(fd(x.date, { day: 'numeric', month: 'long' }))}</span></div><button data-nmove="1" aria-label="Next day"${i >= ds.length - 1 ? ' disabled' : ''}>›</button></div>
   <section class="card nh">
@@ -1792,6 +1792,241 @@ function scrFood() {
     </div>
   </section>`;
 }
+
+// ---------- meal from a photo ----------
+// Nutrition tab: photograph a meal, the meal-photo function (Gemini) lists the foods, adjust the grams, save into today.
+// The sheet #mp is separate from DDS, so render() and ddDraw() never wipe edits in progress. The file input #mpFile is in
+// the page shell (index.html), outside #app, so a refresh while the camera is open cannot replace it and lose the photo.
+// mpDraw redraws the whole sheet only on a state change (loading, error, items); edits update rows and totals in place.
+const MP_MAX = 1500000; // bytes of JPEG, as MAX_IMAGE in the function
+const MP_NET = "Can't reach the server. Check your connection and try again.";
+const MP_SLOW = 'No answer after 60 seconds. Check your connection and try again.';
+const MP_WAIT = 60000; // client timeout for analyze. Save has none, so a slow save is never sent twice.
+const MP_EMPTY = '<p class="sub">No foods left. Add one below.</p>';
+let MP = null; // {state: 'loading' | 'error' | 'items', thumb, b64, items: [{name, grams (null when the field is invalid), per}], name, time, err, unsure, adding, mark}
+let mpPending = null; // the save in flight. Module level, so closing and reopening the sheet cannot save a meal twice.
+let mpOpener = null, mpInert = []; // the button that opened the sheet; the background made inert while it is open
+function mealPhotoBtn() {
+  const on = SRC === 'api';
+  return `<section class="card mpb"><button class="btn mpgo" id="mpGo" type="button"${on ? '' : ' disabled'}>📷 Add a meal from a photo</button>${on ? '' : '<p class="sub">Sign in to add meals.</p>'}</section>`;
+}
+async function mpOpen(file) {
+  if (!file || MP) return;
+  const d = new Date(), t = d.getHours() * 60 + d.getMinutes();
+  const m = MP = { state: 'loading', thumb: URL.createObjectURL(file), b64: null, items: [], err: null, adding: false, mark: Date.now(),
+    name: t < 660 ? 'Breakfast' : t < 960 ? 'Lunch' : t < 1110 ? 'Snack' : 'Dinner', time: `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}` };
+  try { history.pushState({ mp: m.mark }, ''); } catch {} // a marker unique to this opening
+  mpInert = ['#app', 'header.top', 'nav.tabs'].map(s => $(s)).filter(el => el && !el.inert);
+  mpInert.forEach(el => { el.inert = true; });
+  mpDraw();
+  try { m.b64 = await mpResize(file); } catch { if (MP === m) { m.state = 'error'; m.err = "Couldn't read this photo."; mpDraw(); } return; }
+  if (MP === m) mpAnalyze();
+}
+function mpClose(fromHistory) {
+  if (!MP) return;
+  const m = MP;
+  URL.revokeObjectURL(m.thumb); MP = null; mpDraw();
+  mpInert.forEach(el => { el.inert = false; }); mpInert = [];
+  if (!fromHistory && history.state?.mp === m.mark) try { history.back(); } catch {}
+  const b = mpOpener?.isConnected ? mpOpener : $('#mpGo');
+  try { b?.focus(); } catch {}
+}
+// Longest side at most 1024 px, JPEG 0.8 (0.6 if still too big), as plain base64.
+async function mpResize(file) {
+  let src;
+  try { src = await createImageBitmap(file, { imageOrientation: 'from-image' }); }
+  catch {
+    const u = URL.createObjectURL(file);
+    try { src = await new Promise((ok, no) => { const im = new Image(); im.onload = () => ok(im); im.onerror = no; im.src = u; }); } finally { URL.revokeObjectURL(u); }
+  }
+  const w = src.naturalWidth || src.width, h = src.naturalHeight || src.height, k = Math.min(1, 1024 / Math.max(w, h));
+  const c = document.createElement('canvas'); c.width = Math.round(w * k); c.height = Math.round(h * k);
+  c.getContext('2d').drawImage(src, 0, 0, c.width, c.height);
+  src.close?.();
+  const enc = q => new Promise(ok => c.toBlob(ok, 'image/jpeg', q));
+  let blob = await enc(0.8);
+  if (blob && blob.size > MP_MAX) blob = await enc(0.6);
+  if (!blob || blob.size > MP_MAX) throw new Error('too large');
+  return await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).replace(/^data:[^,]*,/, '')); r.onerror = no; r.readAsDataURL(blob); });
+}
+// ms: give up after that long (analyze only). An error has unsure: true when the request may have reached the server
+// and done its work (network error, unreadable answer); a clean rejection ({ok: false, message}) or no request sent has not.
+const mpErr = (msg, unsure) => Object.assign(new Error(msg), { unsure });
+async function mpPost(body, ms) {
+  const { data: { session } } = await (await getSb()).auth.getSession();
+  if (!session) throw mpErr('Sign in again to add meals.', false);
+  const ac = new AbortController(), to = ms ? setTimeout(() => ac.abort(), ms) : 0;
+  try {
+    let r;
+    try { r = await fetch(`${SB_URL}/functions/v1/meal-photo`, { method: 'POST', headers: { apikey: SB_KEY, Authorization: `Bearer ${session.access_token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: ac.signal }); }
+    catch { throw mpErr(ac.signal.aborted ? MP_SLOW : MP_NET, true); }
+    const j = await r.json().catch(() => null);
+    if (ac.signal.aborted) throw mpErr(MP_SLOW, true);
+    if (j?.ok === false && typeof j.message === 'string') throw mpErr(j.message, r.status >= 500); // a 5xx may come after the write committed
+    if (!r.ok || !j?.ok) throw mpErr(MP_NET, true);
+    return j;
+  } finally { clearTimeout(to); }
+}
+async function mpAnalyze() {
+  const m = MP; if (!m?.b64) return;
+  m.state = 'loading'; m.err = null; mpDraw();
+  try {
+    const j = await mpPost({ action: 'analyze', image_base64: m.b64 }, MP_WAIT);
+    if (MP !== m) return;
+    m.items = arr(j.items).map(x => ({ name: x.name, grams: x.grams, per: Calc.perGram(x) }));
+    m.state = 'items';
+  } catch (e) { if (MP !== m) return; m.state = 'error'; m.err = e.message; }
+  mpDraw();
+}
+// A fresh read that starts after the write: wait for any read already running, then run another. before() runs in
+// between, synchronously, so an older read that settles cannot undo what it sets.
+async function mpRefresh(before) {
+  while (inflight) await inflight.catch(() => {});
+  before?.();
+  await apiLoad();
+}
+const MP_UNSURE = "Not sure the meal was saved. Check Today's meals in Nutrition before saving again.";
+const mpGramsOk = g => isNum(g) && g >= Calc.MEAL_BOUNDS.grams[0] && g <= Calc.MEAL_BOUNDS.grams[1];
+// force: the "Save again anyway" button, the only way to save after an unsure failure.
+async function mpSave(force) {
+  const m = MP; if (!m || mpPending || m.state !== 'items' || !m.items.length || (m.unsure && !force)) return;
+  if (m.items.some(x => !mpGramsOk(x.grams))) return mpSync();
+  const items = m.items.map(x => ({ name: x.name, ...Calc.scaleItem(x.per, x.grams) }));
+  if (items.some(x => Calc.mealOutOfBounds(x).length)) return mpSync();
+  m.err = null; m.unsure = false;
+  const date = today();
+  const req = mpPending = mpPost({ action: 'save', date, name: m.name.trim() || 'Meal', time: m.time || undefined, items });
+  mpSync();
+  try { await req; } catch (e) {
+    mpPending = null;
+    if (MP === m) { m.err = e.unsure ? MP_UNSURE : e.message; m.unsure = !!e.unsure; }
+    mpSync();
+    if (e.unsure) mpRefresh().catch(() => {}); // the meal may be there: show the latest data
+    return;
+  }
+  mpPending = null;
+  if (MP === m) mpClose(); else mpSync(); // a sheet opened meanwhile gets its Save back
+  await mpRefresh(() => { nutSel = date; });
+}
+const mpNums = x => { const v = mpGramsOk(x.grams) ? Calc.scaleItem(x.per, x.grams) : {}; return `${kc(v.kcal) ?? '—'} kcal · P ${v.protein_g ?? '—'} · C ${v.carbs_g ?? '—'} · F ${v.fat_g ?? '—'}`; };
+const mpRowHtml = (x, i) => `<div class="mpi" data-i="${i}"><div class="mpr"><b dir="auto">${esc(x.name)}</b><button class="ib" type="button" data-mp="del" aria-label="Remove ${esc(x.name)}">✕</button></div>
+  <div class="mpr"><div class="mpst"><button type="button" data-mp="minus" aria-label="10 g less">−</button><input type="number" inputmode="decimal" min="1" max="2000" step="any" value="${mpGramsOk(x.grams) ? x.grams : ''}" data-mg aria-label="Grams of ${esc(x.name)}"><span>g</span><button type="button" data-mp="plus" aria-label="10 g more">+</button></div><span class="mpn">${mpNums(x)}</span></div><p class="mpe" hidden></p></div>`;
+function mpAddHtml() {
+  const B = Calc.MEAL_BOUNDS, fld = (k, l, type, attrs) => `<label><span>${l}</span><input data-mf="${k}" type="${type}" ${attrs}></label>`;
+  const nm = (k, l) => fld(k, l, 'number', `inputmode="decimal" min="${B[k][0]}" max="${B[k][1]}" step="any"`);
+  return MP.adding ? `<div class="mpf">${fld('name', 'Food', 'text', 'maxlength="60" dir="auto"')}${nm('grams', 'Grams')}${nm('kcal', 'kcal')}${nm('protein_g', 'Protein g')}${nm('carbs_g', 'Carbs g')}${nm('fat_g', 'Fat g')}
+      <div class="msg err" id="mpFErr"></div><div class="mpbt"><button class="btn" type="button" data-mp="addok">Add</button><button class="btn ghost" type="button" data-mp="addno">Cancel</button></div></div>`
+    : MP.items.length < 12 ? '<button class="btn ghost mpadd" type="button" data-mp="add">+ Add item</button>' : '';
+}
+const mpSet = (el, html) => { if (el && el.innerHTML !== html) el.innerHTML = html; };
+// In place: row error states (scaled values against the server's bounds), the total, the Save button and the save error.
+function mpSync() {
+  const m = MP; if (!m || m.state !== 'items') return;
+  // A row with blank or invalid grams has no values (null) and is an error until corrected.
+  const B = Calc.MEAL_BOUNDS, sc = m.items.map(x => mpGramsOk(x.grams) ? Calc.scaleItem(x.per, x.grams) : null), busy = !!mpPending;
+  let bad = 0;
+  document.querySelectorAll('#mpList .mpi').forEach((row, i) => {
+    const out = sc[i] ? Calc.mealOutOfBounds(sc[i]) : [], noG = !!m.items[i] && !sc[i], e = row.querySelector('.mpe');
+    row.classList.toggle('bad', noG || !!out.length); if (noG || out.length) bad++;
+    e.hidden = !noG && !out.length;
+    e.textContent = noG ? `Enter grams, ${B.grams[0]}–${B.grams[1]}.`
+      : out.length ? `Out of range: ${out.map(k => `${k.replace('_g', ' g')} ${B[k][0]}–${B[k][1]}`).join(', ')}. Change the grams.` : '';
+  });
+  const t = Calc.mealTotals(sc);
+  mpSet($('#mpTot'), `<span>Total</span><b>${kc(t.kcal) ?? '—'}<small> kcal</small></b><span>P ${t.protein_g ?? '—'} g · C ${t.carbs_g ?? '—'} g · F ${t.fat_g ?? '—'} g</span>`);
+  const sv = $('#mpSave');
+  sv.disabled = busy || bad > 0 || !m.items.length || !!m.unsure; // after an unsure failure, only "Save again anyway"
+  sv.textContent = busy ? 'Saving…' : 'Save meal';
+  const again = m.unsure ? `<button class="btn ghost" type="button" data-mp="saveforce"${busy || bad ? ' disabled' : ''}>Save again anyway</button>`
+    : `<button class="btn ghost" type="button" data-mp="save"${busy ? ' disabled' : ''}>Retry</button>`;
+  mpSet($('#mpErr'), bad ? `${m.unsure ? `<div class="msg err" role="alert">${esc(m.err)}</div>` : ''}<p class="msg err">Fix the foods marked in red to save.</p>`
+    : m.err ? `<div class="msg err" role="alert">${esc(m.err)}</div>${again}` : '');
+}
+// Full redraw, for state changes only.
+function mpDraw() {
+  const el = $('#mp');
+  if (!MP) { el.hidden = true; el.innerHTML = ''; if (!DDS.length) document.body.style.overflow = ''; return; }
+  const m = MP, th = `<img class="mpth" src="${esc(m.thumb)}" alt="Your photo">`;
+  let html;
+  if (m.state === 'loading') html = `<div class="mpl">${th}<p role="status"><span class="mpsp" aria-hidden="true"></span>Finding the food…</p><p>This can take up to 30 seconds.</p></div>`;
+  else if (m.state === 'error') html = `<div class="mpl">${th}<div class="msg err" role="alert">${esc(m.err)}</div>${m.b64 ? '<button class="btn ghost" type="button" data-mp="retry">Retry</button>' : ''}</div>`;
+  else html = `<div class="mph">${th}<label><span>Meal</span><input id="mpName" type="text" maxlength="40" value="${esc(m.name)}" dir="auto"></label><label><span>Time</span><input id="mpTime" type="time" value="${esc(m.time)}"></label></div>
+    <div id="mpList">${m.items.map(mpRowHtml).join('') || MP_EMPTY}</div><div id="mpAdd">${mpAddHtml()}</div>
+    <div class="mptot"><div id="mpErr"></div><div class="mptl" id="mpTot"></div><button class="btn" type="button" id="mpSave" data-mp="save">Save meal</button></div>`;
+  el.innerHTML = `<div class="pn" role="dialog" aria-modal="true" aria-label="Meal from a photo" tabindex="-1"><div class="bar"><span class="ib0"></span><span class="grab"></span><button class="ib" type="button" data-mp="close" aria-label="Close">✕</button></div><h2 class="ddt">Meal from a photo</h2>${html}</div>`;
+  el.hidden = false; document.body.style.overflow = 'hidden';
+  mpSync();
+  if (!el.contains(document.activeElement)) el.querySelector('.pn').focus({ preventScroll: true });
+}
+function mpDel(i) {
+  if (!MP.items[i]) return;
+  MP.items.splice(i, 1);
+  const list = $('#mpList');
+  list.querySelector(`.mpi[data-i="${i}"]`)?.remove();
+  const rows = [...list.querySelectorAll('.mpi')];
+  rows.forEach((r, k) => { r.dataset.i = k; });
+  if (!rows.length) list.innerHTML = MP_EMPTY;
+  if (!MP.adding) mpSet($('#mpAdd'), mpAddHtml());
+  mpSync();
+  ((rows[i] || rows[i - 1])?.querySelector('[data-mp="del"]') || $('#mp .pn')).focus({ preventScroll: true });
+}
+document.addEventListener('click', e => {
+  const go = e.target.closest?.('#mpGo');
+  if (go) { mpOpener = go; return $('#mpFile').click(); }
+  if (e.target.id === 'mp') return mpClose();
+  const b = e.target.closest('#mp [data-mp]'); if (!b || !MP) return;
+  const a = b.dataset.mp, row = b.closest('[data-i]'), i = row ? +row.dataset.i : -1, x = MP.items[i];
+  if (a === 'close') mpClose();
+  else if (a === 'retry') mpAnalyze();
+  else if (a === 'save') mpSave();
+  else if (a === 'saveforce') mpSave(true);
+  else if (a === 'del') mpDel(i);
+  else if ((a === 'minus' || a === 'plus') && x) {
+    const g0 = mpGramsOk(x.grams) ? x.grams : 0; // from a blank field: + gives 10 g, − gives 1 g
+    x.grams = Math.max(1, Math.min(2000, Math.round((g0 + (a === 'plus' ? 10 : -10)) * 10) / 10));
+    row.querySelector('[data-mg]').value = x.grams; row.querySelector('.mpn').textContent = mpNums(x); mpSync();
+  }
+  else if (a === 'add' || a === 'addno') {
+    MP.adding = a === 'add'; mpSet($('#mpAdd'), mpAddHtml());
+    $(MP.adding ? '#mp [data-mf="name"]' : '#mp [data-mp="add"]')?.focus();
+  }
+  else if (a === 'addok') {
+    // Exact values as entered: per-gram comes from the typed grams and kcal, so 1.5 g / 14 kcal stays 1.5 g / 14 kcal.
+    const B = Calc.MEAL_BOUNDS, v = k => $(`#mp [data-mf="${k}"]`).value.trim();
+    // Every value is required: blank is an error, an explicit 0 is fine.
+    const blank = ['kcal', 'protein_g', 'carbs_g', 'fat_g'].some(k => v(k) === '' || $(`#mp [data-mf="${k}"]`).validity?.badInput);
+    if (blank) { $('#mpFErr').textContent = 'Fill every value. Zero is fine.'; return; }
+    const num = k => { const s = v(k), n = s === '' ? NaN : +s; return isNum(n) && n >= B[k][0] && n <= B[k][1] ? n : null; };
+    const it = { name: v('name'), grams: num('grams'), kcal: num('kcal'), protein_g: num('protein_g'), carbs_g: num('carbs_g'), fat_g: num('fat_g') };
+    if (!it.name || it.name.length > 60 || it.name.includes('\0') || it.name.isWellFormed?.() === false || Object.values(it).some(n => n === null)) { $('#mpFErr').textContent = 'Enter a name, grams (1–2000) and kcal (0–3000). Macros 0–300 g.'; return; }
+    const item = { name: it.name, grams: it.grams, per: Calc.perGram(it) }, list = $('#mpList');
+    MP.items.push(item); MP.adding = false;
+    if (!list.querySelector('.mpi')) list.innerHTML = '';
+    list.insertAdjacentHTML('beforeend', mpRowHtml(item, MP.items.length - 1));
+    mpSet($('#mpAdd'), mpAddHtml()); mpSync();
+    ($('#mp [data-mp="add"]') || list.lastElementChild.querySelector('[data-mg]')).focus();
+  }
+});
+document.addEventListener('input', e => {
+  if (!MP || !e.target.closest?.('#mp')) return;
+  if (e.target.id === 'mpName') MP.name = e.target.value;
+  else if (e.target.id === 'mpTime') MP.time = e.target.value;
+  else if (e.target.matches('[data-mg]')) {
+    // Blank, invalid or out of range: the row is an error (null grams), never the previous portion.
+    const row = e.target.closest('[data-i]'), x = MP.items[+row.dataset.i], s = e.target.value.trim(), g = s === '' || e.target.validity?.badInput ? NaN : +s;
+    if (!x) return;
+    x.grams = mpGramsOk(g) ? g : null;
+    row.querySelector('.mpn').textContent = mpNums(x); mpSync();
+  }
+});
+document.addEventListener('change', e => {
+  if (e.target.id === 'mpFile') { const f = e.target.files?.[0]; e.target.value = ''; mpOpen(f); }
+  else if (MP && e.target.matches?.('#mp [data-mg]')) { const x = MP.items[+e.target.closest('[data-i]').dataset.i]; if (x && mpGramsOk(x.grams)) e.target.value = x.grams; }
+});
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && MP) mpClose(); });
+// Leaving this opening's history entry (Back, Forward, or Back after a reopen) closes the sheet.
+window.addEventListener('popstate', () => { if (MP && history.state?.mp !== MP.mark) mpClose(true); });
+
 const ROUTES = { food: scrFood, today: scrToday, week: scrWeek, plan: scrPlan, trends: scrTrends, tests: scrTests, log: scrLog };
 function route() { const h = location.hash.slice(1); return ROUTES[h] ? h : 'today'; }
 function render() {
@@ -2051,7 +2286,7 @@ if (CONFIGURED) {
   const ptrShow = (d, txt, spin, ok) => { ptr.style.transform = `translate(-50%,${Math.min(d, PULL + 20) - 50}px)`; ptr.style.opacity = Math.min(1, d / PULL); ptr.querySelector('.ic').style.transform = spin ? '' : `rotate(${d * 4}deg)`; ptr.classList.toggle('on', !!spin); ptr.classList.toggle('ok', !!ok); ptr.querySelector('.tx').textContent = txt; };
   const ptrHide = () => { ptr.style.transition = 'transform .25s, opacity .25s'; ptr.style.transform = 'translate(-50%,-60px)'; ptr.style.opacity = 0; ptr.classList.remove('on', 'ok'); setTimeout(() => ptr.style.transition = '', 260); };
   const atTop = () => (window.scrollY || document.documentElement.scrollTop || 0) <= 2;
-  document.addEventListener('touchstart', e => { py = (!busy && atTop() && $('#dd').hidden && hasSess() && !recovering && e.touches.length === 1) ? e.touches[0].clientY : null; pd0 = 0; }, { passive: true });
+  document.addEventListener('touchstart', e => { py = (!busy && atTop() && $('#dd').hidden && $('#mp').hidden && hasSess() && !recovering && e.touches.length === 1) ? e.touches[0].clientY : null; pd0 = 0; }, { passive: true });
   document.addEventListener('touchmove', e => { if (py == null) return; pd0 = (e.touches[0].clientY - py) * 0.5; if (pd0 <= 0 || !atTop()) { pd0 = 0; return ptrHide(); } ptrShow(pd0, pd0 >= PULL ? 'Release to refresh' : 'Pull to refresh'); }, { passive: true });
   document.addEventListener('touchcancel', () => { if (py != null) { py = null; ptrHide(); } });
   document.addEventListener('touchend', async () => {
@@ -2061,6 +2296,7 @@ if (CONFIGURED) {
     const ok = await userRefresh((txt, spin, good) => ptrShow(PULL, txt, spin, good));
     setTimeout(() => { ptrHide(); busy = false; }, ok ? 900 : 1800);
   });
+  // New coach data shows up when the app comes back to the front, and every 10 minutes while open.
   // New coach data shows up when the app comes back to the front (which also asks for a Garmin sync), and every 10 minutes while open.
   document.addEventListener('visibilitychange', () => { if (!document.hidden && hasSess()) { if (Date.now() - lastLoad > 60000) apiLoad(true); garminKick(); } });
   setInterval(() => { if (!document.hidden && hasSess()) apiLoad(true); }, 600000);
@@ -2071,7 +2307,7 @@ document.querySelectorAll('nav.tabs a').forEach(a => a.addEventListener('click',
 // ---------- app updates ----------
 // GitHub lets phones keep old files for 10 minutes. On open and when coming back to the front,
 // check version.txt; if a newer version is out, refetch the page past the cache and reload once.
-const APP_V = '202612121031';
+const APP_V = '202612121044';
 async function checkUpdate() {
   if (!/^https?:/.test(location.protocol) || recovering || linkErr) return; // a reload would lose the recovery link
   try {

@@ -256,3 +256,38 @@ test('repeatTime: drills read counts from text only in climbing sessions', () =>
   assert.equal(C.repeatTime({ kind: 'drills', sport: 'climb', text: '6 reps of footwork', sec: null, rest: 0 }).n, 6);
   assert.equal(C.repeatTime({ kind: 'hangboard', sport: 'strength', text: '6 hangs', sec: null, rest: 0 }).n, 6); // climbing kinds keep inferring
 });
+
+test('perGram and scaleItem round-trip a food, and scale to other weights', () => {
+  const rice = { name: 'Rice', grams: 180, kcal: 234, protein_g: 4.3, carbs_g: 51, fat_g: 0.5 };
+  const per = C.perGram(rice);
+  near(per.kcal, 1.3); near(per.protein_g, 4.3 / 180);
+  assert.deepEqual(C.scaleItem(per, 180), { grams: 180, kcal: 234, protein_g: 4.3, carbs_g: 51, fat_g: 0.5 });
+  assert.deepEqual(C.scaleItem(per, 60), { grams: 60, kcal: 78, protein_g: 1.4, carbs_g: 17, fat_g: 0.2 });
+  assert.deepEqual(C.scaleItem(per, 0), { grams: 0, kcal: 0, protein_g: 0, carbs_g: 0, fat_g: 0 });
+});
+
+test('a manual food keeps its exact grams and kcal (1.5 g / 14 kcal stays 1.5 g / 14 kcal)', () => {
+  const it = { grams: 1.5, kcal: 14, protein_g: 0.3, carbs_g: 0, fat_g: 1.5 };
+  assert.deepEqual(C.scaleItem(C.perGram(it), 1.5), it);
+  assert.deepEqual(C.mealOutOfBounds(it), []);
+  assert.deepEqual(C.mealOutOfBounds(C.scaleItem(C.perGram({ grams: 100, kcal: 900, protein_g: 0, carbs_g: 0, fat_g: 100 }), 400)), ['kcal', 'fat_g']);
+});
+
+test('perGram keeps a missing macro missing, and needs grams above 0', () => {
+  const per = C.perGram({ grams: 100, kcal: 200, protein_g: 10 });
+  assert.equal(per.carbs_g, null);
+  assert.deepEqual(C.scaleItem(per, 50), { grams: 50, kcal: 100, protein_g: 5, carbs_g: null, fat_g: null });
+  assert.deepEqual(C.perGram({ grams: 0, kcal: 200 }), { kcal: null, protein_g: null, carbs_g: null, fat_g: null });
+  assert.deepEqual(C.perGram(null), { kcal: null, protein_g: null, carbs_g: null, fat_g: null });
+});
+
+test('mealTotals sums what is there: kcal whole, macros to one decimal', () => {
+  assert.deepEqual(C.mealTotals([
+    { kcal: 234, protein_g: 4.3, carbs_g: 51, fat_g: 0.5 },
+    { kcal: 247.6, protein_g: 46.6, fat_g: 5.4 },
+    { kcal: null },
+  ]), { kcal: 482, protein_g: 50.9, carbs_g: 51, fat_g: 5.9 });
+  assert.deepEqual(C.mealTotals([{ kcal: 100 }]), { kcal: 100, protein_g: null, carbs_g: null, fat_g: null });
+  assert.deepEqual(C.mealTotals([]), { kcal: null, protein_g: null, carbs_g: null, fat_g: null });
+  assert.deepEqual(C.mealTotals(undefined), { kcal: null, protein_g: null, carbs_g: null, fat_g: null });
+});

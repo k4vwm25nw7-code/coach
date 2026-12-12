@@ -4,6 +4,9 @@ project_id = "coach"
 [functions.coach-api]
 verify_jwt = false
 
-# The function checks the user's JWT itself ("sync") and the write key for the workflow actions.
+[functions.meal-photo]
+verify_jwt = false # meal-photo checks the user's token itself (GET /auth/v1/user, then COACH_USER_ID) before it reads the body
+
+# The function checks the user's JWT itself (and the write key for the workflow actions).
 [functions.garmin-sync]
 verify_jwt = false
