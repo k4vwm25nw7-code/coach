@@ -2103,45 +2103,51 @@ function refreshBtn() {
   const c = localStorage.getItem(CKT), at = lastLoad || (c ? Date.parse(c) : 0);
   return `<button class="rfb${loading ? ' on' : ''}" id="todayRefresh" aria-label="Refresh data"${loading ? ' disabled' : ''}><span class="ic">↻</span><span class="tx">${loading ? 'Refreshing…' : at ? 'Updated ' + esc(sinceTxt(at)) : 'Refresh'}</span></button>`;
 }
-// Garmin sync: ask the server for a sync (it records at most one request per 15 min); a scheduled job picks requests
-// up every 10 min. While a request is pending, show "Syncing…" and poll the row until last_sync_at moves (about 12 min at most).
+// Garmin sync: ask the server for a sync (it records at most one request per 15 min and starts the sync job right away;
+// the job's 10-min schedule is the fallback). While a request is pending, show "Syncing…" and poll the row until
+// last_sync_at moves: every 10 s for the first 3 min, then every 30 s, about 12 min at most (Calc.gsDelay, Calc.GS_WAIT).
 const GS = { kick: 0, at: null, polling: false }; // at: last_sync_at from the server
-const GS_WAIT = 12 * 60000;
 const gsLabel = () => GS.polling ? 'Syncing…' : GS.at ? 'Garmin synced ' + sinceTxt(Date.parse(GS.at)) : '';
 const gsTxt = () => `<span class="sub" id="gsTxt">${esc(gsLabel())}</span>`;
 const gsShow = () => { const e = $('#gsTxt'); if (e) e.textContent = gsLabel(); };
-const gsRow = async c => (await c.from('garmin_sync').select('requested_at,last_sync_at,last_result').maybeSingle()).data;
-// How long a request made at `req` may still be waited for: pending if newer than the last sync and under 12 min old.
-const gsLeft = (req, last) => !req || (last && Date.parse(last) >= Date.parse(req)) ? 0 : GS_WAIT - (Date.now() - Date.parse(req));
+// The status row, given up (aborted) at `end` (ms) so a stalled read can never outlive the poll.
+async function gsRow(c, end) {
+  const ac = new AbortController(), ms = end - Date.now(), t = setTimeout(() => ac.abort(), Math.max(0, ms));
+  try { return (await Calc.raceTimeout(c.from('garmin_sync').select('requested_at,last_sync_at,last_result').abortSignal(ac.signal).maybeSingle(), ms)).data; }
+  finally { clearTimeout(t); }
+}
 async function garminKick() {
   if (SRC !== 'api' || !hasSess() || recovering || GS.polling || Date.now() - GS.kick < 60000) return;
   GS.kick = Date.now();
   try {
     const c = await getSb();
-    const row = await gsRow(c);
+    const row = await gsRow(c, Date.now() + 20000);
     if (row) { GS.at = row.last_sync_at; gsShow(); }
-    const left = gsLeft(row?.requested_at, row?.last_sync_at);
+    const left = Calc.gsLeft(row?.requested_at, row?.last_sync_at, Date.now());
     if (left > 0) return garminPoll(Math.max(left, 60000)); // a request is already pending (another tab, or a moment ago): join it
     const { data, error } = await c.functions.invoke('garmin-sync', { body: { action: 'sync' } });
     if (error || !data?.ok) return;
     GS.at = data.last_sync_at; gsShow();
-    if (data.requested) garminPoll(GS_WAIT);
+    // Accepted: wait for it. Throttled but its request still pending (another tab made it just now): join it.
+    const wait = Calc.gsAfterSync(data, Date.now());
+    if (wait > 0) garminPoll(Math.max(wait, 60000));
   } catch {}
 }
 async function garminPoll(wait) {
   if (GS.polling) return;
-  const was = GS.at ? Date.parse(GS.at) : 0, end = Date.now() + Math.min(wait, GS_WAIT);
+  const was = GS.at ? Date.parse(GS.at) : 0, t0 = Date.now(), end = t0 + Math.min(wait, Calc.GS_WAIT);
   GS.polling = true; gsShow();
   try {
     const c = await getSb();
-    while (Date.now() < end && hasSess()) {
-      await new Promise(r => setTimeout(r, 20000));
+    while (hasSess()) {
+      const pause = Math.min(Calc.gsDelay(Date.now() - t0), end - Date.now() - 5000); // leave each read 5 s before the end
+      if (pause < 0) break;
+      await new Promise(r => setTimeout(r, pause));
       if (!hasSess()) break;
-      const row = await gsRow(c);
+      const row = await gsRow(c, end).catch(() => null);
       if (row?.last_sync_at && Date.parse(row.last_sync_at) !== was) { GS.at = row.last_sync_at; apiLoad(true); break; }
     }
-  } catch {}
-  GS.polling = false; gsShow();
+  } catch {} finally { GS.polling = false; gsShow(); }
 }
 // One refresh for button and pull alike. If one is already running (for example the automatic one when the app opens),
 // wait for that one instead of ignoring the request. Says how it went.
@@ -2307,7 +2313,7 @@ document.querySelectorAll('nav.tabs a').forEach(a => a.addEventListener('click',
 // ---------- app updates ----------
 // GitHub lets phones keep old files for 10 minutes. On open and when coming back to the front,
 // check version.txt; if a newer version is out, refetch the page past the cache and reload once.
-const APP_V = '202612121044';
+const APP_V = '202612121434';
 async function checkUpdate() {
   if (!/^https?:/.test(location.protocol) || recovering || linkErr) return; // a reload would lose the recovery link
   try {

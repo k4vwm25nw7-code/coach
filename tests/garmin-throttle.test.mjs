@@ -43,7 +43,7 @@ test('a refused claim answers requested:false, throttled, with the next allowed 
   const claim = { claimed: false, requested_at: '2026-12-12T10:00:00.123+00:00', last_sync_at: '2026-12-12T10:02:00+00:00' };
   assert.deepEqual(reply(claim), {
     ok: true, requested: false, requested_at: '2026-12-12T10:00:00.123+00:00', last_sync_at: '2026-12-12T10:02:00+00:00',
-    next_allowed_at: '2026-12-12T10:15:00.123Z', reason: 'throttled',
+    next_allowed_at: '2026-12-12T10:15:00.123Z', reason: 'throttled', dispatched: false,
   });
 });
 
@@ -51,7 +51,7 @@ test('a granted claim answers requested:true', () => {
   const claim = { claimed: true, requested_at: '2026-12-12T10:20:00+00:00', last_sync_at: null };
   assert.deepEqual(reply(claim), {
     ok: true, requested: true, requested_at: '2026-12-12T10:20:00+00:00', last_sync_at: null,
-    next_allowed_at: '2026-12-12T10:35:00.000Z', reason: null,
+    next_allowed_at: '2026-12-12T10:35:00.000Z', reason: null, dispatched: false,
   });
 });
 

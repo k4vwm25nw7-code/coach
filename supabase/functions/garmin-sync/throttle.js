@@ -25,7 +25,8 @@ export function decide(now, row, gapMin) {
 
 // The answer for the app, from the result of garmin_sync_claim: {claimed, requested_at, last_sync_at}.
 // next_allowed_at always comes from the stored requested_at, never from this server's clock.
-export function reply(claim) {
+// dispatched: the GitHub run was started right away (only ever true for an accepted request).
+export function reply(claim, dispatched = false) {
   return {
     ok: true,
     requested: !!claim?.claimed,
@@ -33,5 +34,22 @@ export function reply(claim) {
     last_sync_at: claim?.last_sync_at ?? null,
     next_allowed_at: nextAllowed(claim?.requested_at, GAP_MIN),
     reason: claim?.claimed ? null : 'throttled',
+    dispatched: !!claim?.claimed && dispatched === true,
   };
+}
+
+// Who is calling, from Supabase Auth (GET /auth/v1/user with the caller's JWT). fetch is a parameter for the tests.
+// {id} for a valid session; {error: 'unauthorized'} when Auth rejects the token (401/403) or there is none;
+// {error: 'server_error'} when Auth itself fails (5xx, 429, network, timeout, a body that is not JSON).
+export async function authUser({ fetch, url, anon, jwt, timeoutMs = 10000 }) {
+  if (!jwt) return { error: 'unauthorized' };
+  let r;
+  try {
+    r = await fetch(`${url}/auth/v1/user`, { headers: { apikey: anon, Authorization: `Bearer ${jwt}` }, signal: AbortSignal.timeout(timeoutMs) });
+  } catch { return { error: 'server_error' }; }
+  if (r.status === 401 || r.status === 403) return { error: 'unauthorized' };
+  if (!r.ok) return { error: 'server_error' };
+  let u;
+  try { u = await r.json(); } catch { return { error: 'server_error' }; }
+  return typeof u?.id === 'string' && u.id ? { id: u.id } : { error: 'unauthorized' };
 }

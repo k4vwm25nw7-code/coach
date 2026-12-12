@@ -161,3 +161,11 @@ test('bearerKey reads the Authorization header', () => {
   assert.equal(bearerKey('Bearer'), '');
   assert.equal(bearerKey(null), '');
 });
+
+test('sessions[].garmin_id: a positive whole number, or left out / null', () => {
+  const s = extra => ({ sessions: [{ date: '2027-01-09', start: '18:41', sport: 'climb', status: 'done', ...extra }] });
+  assert.deepEqual(validate(s({ garmin_id: 21234567890 }), 'merge'), []);
+  assert.deepEqual(validate(s({ garmin_id: null }), 'merge'), []);
+  assert.deepEqual(validate(s({}), 'merge'), []);
+  for (const bad of ['123', 0, -5, 1.5, true, {}]) has(validate(s({ garmin_id: bad }), 'merge'), 'sessions[0].garmin_id');
+});

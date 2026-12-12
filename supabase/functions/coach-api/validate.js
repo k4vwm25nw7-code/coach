@@ -64,6 +64,7 @@ export function validate(d, mode) {
     if (s.sport != null && !SPORTS.includes(s.sport)) E.push(`sessions[${i}].sport: ${showVal(s.sport)} is not one of ${SPORTS.join('|')}.`);
     if (s.status != null && !STATUS.includes(s.status)) E.push(`sessions[${i}].status: "${s.status}" is not one of ${STATUS.join('|')}.`);
     if (s.planned_min != null && !isNum(s.planned_min)) E.push(`sessions[${i}].planned_min: number or null.`);
+    if (s.garmin_id != null && !(Number.isSafeInteger(s.garmin_id) && s.garmin_id > 0)) E.push(`sessions[${i}].garmin_id: a positive whole number (Garmin's activity id) or null.`);
     if (s.actual != null && typeof s.actual !== 'object') E.push(`sessions[${i}].actual: object or null.`);
     else if (s.actual) {
       if (!okR(s.actual.rpe, 0, 10)) E.push(`sessions[${i}].actual.rpe: 0-10 or null.`);

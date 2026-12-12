@@ -1,8 +1,9 @@
 name: Garmin sync
 
-# Every 10 minutes: if the app recorded a sync request (garmin-sync function, at most one per 15 min),
-# pull the last 3 days from Garmin and merge them into Coach through coach-api. Otherwise stop after one cheap call.
-# A manual run (workflow_dispatch) always syncs.
+# The garmin-sync function starts this workflow (workflow_dispatch) right after it records a sync request from the app.
+# Every 10 minutes the schedule is the fallback: if a request is pending, pull the last 3 days from Garmin and merge
+# them into Coach through coach-api. Otherwise stop after one cheap call.
+# A workflow_dispatch run (from the function, or by hand) always syncs, and marks the pending request as picked up.
 # Secret: COACH_WRITE_KEY only. The Garmin tokens live in Postgres (garmin_tokens), read and saved through the function.
 on:
   schedule:
@@ -19,7 +20,7 @@ permissions:
 jobs:
   sync:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 12
     env:
       COACH_WRITE_KEY: ${{ secrets.COACH_WRITE_KEY }}
     steps:
@@ -41,15 +42,20 @@ jobs:
         if: steps.pending.outputs.run == 'true'
         run: pip install garminconnect==0.3.22
 
+      # The runner stops itself after 5 min (DEADLINE_S), saving rotated tokens first. This step timeout is the
+      # backstop, and it is shorter than the job's, so the report step below still runs.
       - name: Sync
         id: sync
         if: steps.pending.outputs.run == 'true'
+        timeout-minutes: 7
         run: python scripts/garmin_sync.py
 
-      # Always report how the run ended (also when setup failed), unless there was nothing to do.
-      # If the report itself fails, the job fails.
+      # Report how the run ended (also when setup or the sync failed), but only after a confirmed pickup: if the
+      # pending call failed, the run may never have been marked started, and "done" must not clear a request
+      # nobody processed. If the report itself fails, the job fails.
       - name: Report result
-        if: always() && steps.pending.outputs.run != 'false'
+        if: always() && steps.pending.outcome == 'success' && steps.pending.outputs.run == 'true'
+        timeout-minutes: 2
         env:
-          RESULT: ${{ steps.sync.outputs.result || (steps.pending.outputs.run == 'true' && 'setup_error' || 'error') }}
+          RESULT: ${{ steps.sync.outputs.result || (steps.sync.outcome == 'skipped' && 'setup_error' || 'error') }}
         run: python3 scripts/garmin_sync.py done "$RESULT"

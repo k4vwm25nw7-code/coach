@@ -6,12 +6,14 @@
   python3 scripts/garmin_sync.py done RESULT    stdlib only: reports how the run ended. Exits 1 if that fails.
 
 Env: COACH_WRITE_KEY (or SYNC_WRITE_KEY). Garmin tokens come from the garmin-sync function (tokens_get) and go back
-(tokens_put) whenever Garmin rotated them, even when the sync fails. Prints counts only, never tokens or raw data.
+(tokens_put) whenever Garmin rotated them: right after login, and again at the end (also when the sync fails or hits
+DEADLINE_S). Prints counts only, never tokens or raw data.
 """
 import datetime
 import json
 import logging
 import os
+import signal
 import sys
 import urllib.request
 
@@ -28,6 +30,7 @@ import garmin_merge  # noqa: E402
 
 API = 'https://xkppkbvjpaxaoskpqkyy.supabase.co/functions/v1/'
 TZ = 'Asia/Jerusalem'
+DEADLINE_S = 300  # the sync stops itself after 5 min; the workflow's Sync step allows 7, the job 12
 
 
 def key():
@@ -105,33 +108,63 @@ def sync(garmin):
         post('coach-api', {'action': 'write', 'mode': 'merge', 'data': {k: v for k, v in out.items() if v}})
 
 
+class Deadline(Exception):
+    """The sync ran past DEADLINE_S."""
+
+
+def _deadline(signum, frame):
+    raise Deadline()
+
+
+def save_tokens(garmin, saved):
+    """Saves the client's tokens if Garmin rotated them since `saved`. Returns the tokens now stored."""
+    new = garmin.client.dumps()
+    if not tokens_changed(saved, new):
+        return saved
+    post('garmin-sync', {'action': 'tokens_put', 'tokens': new})
+    print('Garmin tokens saved')
+    return new
+
+
 def run_sync():
     result = 'error'
-    garmin = tokens = None
+    garmin = saved = None
+    # Stop well before the step's timeout-minutes, so the finally below (token save) and the report step still run.
+    old_handler = signal.signal(signal.SIGALRM, _deadline)
+    signal.alarm(DEADLINE_S)
     try:
-        tokens = post('garmin-sync', {'action': 'tokens_get'}).get('tokens')
-        if not tokens:
+        saved = post('garmin-sync', {'action': 'tokens_get'}).get('tokens')
+        if not saved:
             result = 'no_tokens'
             raise RuntimeError('no Garmin tokens stored')
         from garminconnect import Garmin
         garmin = Garmin()
         try:
-            garmin.login(tokenstore=tokens)
+            garmin.login(tokenstore=saved)
         except Exception:
             result = 'auth_error'
             raise
+        # Login may have refreshed (and so rotated) the tokens: save them now, before the long data pull.
+        try:
+            saved = save_tokens(garmin, saved)
+        except Exception:
+            result = 'token_save_error'
+            raise
         sync(garmin)
         result = 'ok'
+    except Deadline:
+        result = 'timeout'
+        print('Sync failed: timeout')
     except Exception as e:
         print(f'Sync failed: {type(e).__name__}')  # the type only: messages may hold tokens or personal data
     finally:
-        # Also after a failure: a refresh may have rotated the tokens, and Garmin will not accept the old ones again.
-        if garmin is not None and tokens:
+        signal.alarm(0)
+        signal.signal(signal.SIGALRM, old_handler)
+        # Again at the end, also after a failure: a refresh during the pull may have rotated the tokens once more,
+        # and Garmin will not accept the old ones again.
+        if garmin is not None and saved:
             try:
-                new = garmin.client.dumps()
-                if tokens_changed(tokens, new):
-                    post('garmin-sync', {'action': 'tokens_put', 'tokens': new})
-                    print('Garmin tokens saved')
+                saved = save_tokens(garmin, saved)
             except Exception as e:
                 print(f'Token save failed: {type(e).__name__}')
                 result = 'token_save_error'
