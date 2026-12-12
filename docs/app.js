@@ -158,13 +158,14 @@ function mkStep(sport, x) {
   if (x.load_kg != null) ch.push(['Load', isNum(x.load_kg) ? `${x.load_kg} kg` : dashes(x.load_kg)]);
   if (x.target) ch.push(['Target', dashes(x.target)]);
   const reps = isNum(x.reps) && x.reps > 1 ? x.reps : 1;
-  const dur = isNum(x.min) ? x.min * 60 : isNum(x.sec) ? x.sec : isNum(x.m) ? x.m * 1.3 : isNum(x.km) ? x.km * 330 : secOf(x.amt) || 60;
+  const own = isNum(x.min) ? x.min * 60 : isNum(x.sec) ? x.sec : isNum(x.m) ? x.m * 1.3 : isNum(x.km) ? x.km * 330 : secOf(x.amt);
   const restS = isNum(x.rest_sec) ? x.rest_sec : secOf(x.rest);
   const rest = x.rest || (isNum(x.rest_sec) ? secTxt(x.rest_sec) : '');
   const kind = WK_KIND[x.kind] ? x.kind : 'work';
+  const time = Calc.repeatTime({ kind, sport, text: x.text, reps: isNum(x.reps) ? x.reps : null, sec: own, rest: restS }); // the step's own reps: an explicit 1 is not inferred
   const rpeN = parseFloat(String(x.rpe ?? '').split(/[-–]/).pop());
   const lvl = z || (isNum(rpeN) ? Math.max(1, Math.min(5, Math.round(rpeN / 2))) : { warmup: 1.6, cooldown: 1.2, recovery: 1.2, drills: 2.2, steady: 2.4, set: 3, mobility: 1.4, strength: 3, hangboard: 4, climb: 3.4, project: 4.2, work: 4 }[kind]);
-  return { kind, kl: x.label || x.kl || '', amt: x.amt || '', text: x.text || '', ch, rest, restS, note: x.note || '', reps, dur, lvl, z };
+  return { kind, kl: x.label || x.kl || '', amt: x.amt || '', text: x.text || '', ch, rest, note: x.note || '', reps, time, lvl, z };
 }
 function wkOf(s) {
   const w = s.workout, sp = s.sport;
@@ -247,7 +248,7 @@ function stepOf(p, sport) {
   if (sport === 'swim' && amt && !/[a-z]$/i.test(amt)) amt += ' m';
   const kind = /warm/.test(all) ? 'warmup' : /cool/.test(all) ? 'cooldown' : /drill/.test(all) ? 'drills' : /×| x |@|max|hard|threshold|tempo|interval|effort/.test(all) ? 'work' : /\beasy\b|recover/.test(all) ? 'recovery' : 'steady';
   label = label.replace(/^(warm-?up|cool-?down)\b\s*/i, '').trim();
-  const rm = amt.match(/^(\d+)\s*×\s*(.+)$/), reps = rm ? +rm[1] : 1, one = rm ? rm[2] : amt;
+  const rm = amt.match(/^(\d+)\s*×\s*(.+)$/), reps = rm ? +rm[1] : null, one = rm ? rm[2] : amt;
   const om = one.match(/^([\d,.]+)\s*(min|sec|s|m|km)?$/i), n = om ? parseFloat(om[1].replace(',', '')) : null, u = om ? (om[2] || (sport === 'swim' ? 'm' : 'min')).toLowerCase() : null;
   return mkStep(sport, { ...o, kind, amt, text: label, target: tgt && tgt !== o.pace ? tgt : '', rest: rest ? dashes(rest) : '', note: note ? dashes(note) : '', reps,
     min: u === 'min' ? n : undefined, sec: u === 's' || u === 'sec' ? n : undefined, m: u === 'm' ? n : undefined, km: u === 'km' ? n : undefined });
@@ -256,9 +257,9 @@ const stepCol = x => x.kind === 'strength' ? 'var(--strength)' : x.kind === 'mob
 // Intensity graph, like the watch's workout screen: width = time, height = effort, colour = zone.
 function wkProfile(steps) {
   const segs = [];
-  for (const x of steps) for (let i = 0; i < x.reps; i++) {
-    segs.push({ d: x.dur, l: x.lvl, c: stepCol(x) });
-    if (x.restS && i < x.reps - 1) segs.push({ d: x.restS, l: .7, c: '#475569' });
+  for (const x of steps) for (let i = 0, t = x.time; i < t.n; i++) {
+    segs.push({ d: t.dur, l: x.lvl, c: stepCol(x) });
+    if (t.rest && i < t.n - 1) segs.push({ d: t.rest, l: .7, c: '#475569' });
   }
   const tot = segs.reduce((a, s) => a + s.d, 0); if (!tot || segs.length < 2) return '';
   let xx = 0;
@@ -2029,7 +2030,7 @@ document.querySelectorAll('nav.tabs a').forEach(a => a.addEventListener('click',
 // ---------- app updates ----------
 // GitHub lets phones keep old files for 10 minutes. On open and when coming back to the front,
 // check version.txt; if a newer version is out, refetch the page past the cache and reload once.
-const APP_V = '202612112350';
+const APP_V = '202612120945';
 async function checkUpdate() {
   if (!/^https?:/.test(location.protocol) || recovering || linkErr) return; // a reload would lose the recovery link
   try {
