@@ -77,10 +77,22 @@ class MergeDaily(unittest.TestCase):
         self.assertEqual(d['note'], 'Coach note')
         self.assertEqual(d['readiness_flag'], 'green')
         self.assertEqual(d['weight_kg'], 74.2)
-        self.assertEqual(d['rhr_bpm'], 52)
+        self.assertEqual(d['rhr_bpm'], 55, 'fill-missing only: a stored value is kept')
+        self.assertEqual(d['hrv_overnight_ms'], 60, 'a missing value is filled')
         self.assertEqual(d['nutrition'], {'kcal_in': 2500, 'protein_g': 140, 'meals': [{'name': 'Lunch'}],
-                                          'kcal_out': 2400, 'kcal_active': 500, 'kcal_bmr': 1900})
+                                          'kcal_out': 2000, 'kcal_active': 500, 'kcal_bmr': 1900})
         self.assertEqual(old['rhr_bpm'], 55, 'the stored item is not modified')
+
+    def test_never_replaces_a_stored_value(self):
+        old = {'date': '2027-01-09', 'rhr_bpm': 50, 'hrv_overnight_ms': 70, 'hrv_status': 'Low', 'sleep_hours': 6.0,
+               'sleep_score': 60, 'body_battery_charged': 20,
+               'nutrition': {'kcal_out': 2100, 'kcal_active': 400, 'kcal_bmr': 1800}}
+        self.assertEqual(gm.merge({'daily': [old]}, [daily('2027-01-09')], []), {'daily': [], 'sessions': []})
+
+    def test_null_stored_value_is_filled(self):
+        old = {'date': '2027-01-09', 'rhr_bpm': None, 'sleep_hours': 6.0, 'nutrition': {'kcal_out': None}}
+        d = gm.merge({'daily': [old]}, [daily('2027-01-09')], [])['daily'][0]
+        self.assertEqual((d['rhr_bpm'], d['sleep_hours'], d['nutrition']['kcal_out']), (52, 6.0, 2400))
 
     def test_null_never_overwrites(self):
         old = {'date': '2027-01-09', 'sleep_hours': 7.1, 'sleep_score': 70, 'hrv_overnight_ms': 58}
@@ -117,6 +129,24 @@ class MergeSessions(unittest.TestCase):
         out = gm.merge({'sessions': [a, b]}, [], [act('2027-01-09 18:41:07')])['sessions']
         self.assertEqual([s['start'] for s in out], ['18:41'])
 
+    def test_exact_match_is_reserved_before_fallback(self):
+        # Garmin lists the newest activity first. The newer one (20:10) has no exact match and would fall back to the
+        # first planned session, which is the exact match of the older one (18:41): two rows with one key.
+        planned = {'date': '2027-01-09', 'start': '18:41', 'sport': 'climb', 'status': 'planned', 'title': 'Plan'}
+        acts = [act('2027-01-09 20:10:00', dur=1800.0), act('2027-01-09 18:41:07', dur=3600.0)]
+        out = gm.merge({'sessions': [planned]}, [], acts)['sessions']
+        keys = [(s['date'], s['start'], s['sport']) for s in out]
+        self.assertEqual(len(keys), len(set(keys)), 'no two outgoing rows share a key')
+        by = {s['start']: s for s in out}
+        self.assertEqual(sorted(by), ['18:41', '20:10'])
+        self.assertEqual((by['18:41']['title'], by['18:41']['status'], by['18:41']['actual']['min']), ('Plan', 'done', 60.0))
+        self.assertEqual((by['20:10']['source'], by['20:10']['actual']['min']), ('garmin-sync', 30.0))
+
+    def test_session_actual_is_fill_missing_only(self):
+        done = {'date': '2027-01-09', 'start': '18:41', 'sport': 'climb', 'status': 'done',
+                'actual': {'min': 50, 'avg_hr': 110, 'max_hr': 160}}
+        self.assertEqual(gm.merge({'sessions': [done]}, [], [act('2027-01-09 18:41:07')])['sessions'], [])
+
     def test_unknown_type_skipped(self):
         self.assertIsNone(gm.session_from_activity(act('2027-01-09 08:00:00', key='cycling')))
         self.assertEqual(gm.merge({}, [], [act('2027-01-09 08:00:00', key='cycling')])['sessions'], [])
@@ -133,6 +163,47 @@ class MergeSessions(unittest.TestCase):
         acts = [act('2027-01-09 18:41:07'), act('2027-01-09 20:10:00', dur=1800.0)]
         out = gm.merge({'sessions': [planned]}, [], acts)['sessions']
         self.assertEqual([(s['start'], s.get('source')) for s in out], [('18:30', None), ('20:10', 'garmin-sync')])
+
+
+class NoDataError(unittest.TestCase):
+    class _Resp:
+        def __init__(self, code):
+            self.status_code = code
+
+    def _http(self, code):
+        e = Exception('HTTP error')
+        e.response = self._Resp(code)
+        return e
+
+    def test_404_is_missing(self):
+        self.assertTrue(gm.no_data_error(self._http(404)))
+
+    def test_wrapped_404_is_missing(self):
+        class GarminConnectConnectionError(Exception):
+            pass
+        try:
+            try:
+                raise self._http(404)
+            except Exception as inner:
+                raise GarminConnectConnectionError('Error') from inner
+        except Exception as e:
+            self.assertTrue(gm.no_data_error(e))
+
+    def test_empty_body_is_missing(self):
+        self.assertTrue(gm.no_data_error(json.JSONDecodeError('Expecting value', '', 0)))
+
+    def test_auth_rate_limit_and_transport_are_fatal(self):
+        class GarminConnectAuthenticationError(Exception):
+            pass
+
+        class GarminConnectTooManyRequestsError(Exception):
+            pass
+        self.assertFalse(gm.no_data_error(GarminConnectAuthenticationError('404')))
+        self.assertFalse(gm.no_data_error(GarminConnectTooManyRequestsError('x')))
+        self.assertFalse(gm.no_data_error(self._http(500)))
+        self.assertFalse(gm.no_data_error(self._http(401)))
+        self.assertFalse(gm.no_data_error(ConnectionError('reset')))
+        self.assertFalse(gm.no_data_error(TimeoutError()))
 
 
 class SecondRun(unittest.TestCase):
