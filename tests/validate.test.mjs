@@ -210,6 +210,14 @@ test('planCollisions detects kept sessions', () => {
   assert.deepEqual(planCollisions(stored, '2027-01-12', [{ date: '2027-01-12', start: '19:00', sport: 'climb', planned_min: 60 }]), []);
 });
 
+test('planCollisions keeps a stored session with no status', () => {
+  const stored = [{ date: '2027-01-12', start: '18:30', sport: 'climb', actual: { min: 30 } }];
+  const items = [{ date: '2027-01-12', start: '18:30', sport: 'climb', planned_min: 60 }];
+  const e = planCollisions(stored, '2027-01-12', items);
+  assert.equal(e.length, 1);
+  has(e, 'collides');
+});
+
 test('sessions[].garmin_id: a positive whole number, or left out / null', () => {
   const s = extra => ({ sessions: [{ date: '2027-01-09', start: '18:41', sport: 'climb', status: 'done', ...extra }] });
   assert.deepEqual(validate(s({ garmin_id: 21234567890 }), 'merge'), []);

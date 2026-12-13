@@ -209,8 +209,8 @@ export function planCollisions(stored, from, sessions) {
   const kept = new Set();
   for (const s of arr(stored)) {
     if (!s || !isDate(s.date)) continue;
-    const st = s.status || 'planned';
-    if (s.date < from || st !== 'planned') kept.add(`${s.date}\t${s.start || ''}\t${s.sport || ''}`);
+    // Only rows with status exactly 'planned' (from `from` on) are replaced; a null status is kept.
+    if (!(s.status === 'planned' && s.date >= from)) kept.add(`${s.date}\t${s.start || ''}\t${s.sport || ''}`);
   }
   arr(sessions).forEach((s, i) => {
     if (!isObj(s) || !isDate(s.date)) return;
