@@ -52,6 +52,30 @@ Content-Type: application/json
 - `{ "action": "read" }` (with the Bearer key) → `{ "ok": true, "data": {...all data...}, "updates": [last 10 writes] }`
 - `{ "action": "ping" }` → `{ "ok": true, "service": "coach", "time": "..." }`
 
+## Adherence (read past plan vs done)
+
+```json
+{ "action": "adherence", "since": "2027-01-01" }
+```
+
+- Same Bearer key as `read`. `since` is optional: defaults to **today − 28** (Asia/Jerusalem), and may not be more than **120 days** before today.
+- Only **past** calendar days are judged (`date` &lt; today). Today and future sessions are ignored until the day ends.
+- Answer: `{ "ok": true, "today": "…", "since": "…", "days": [{ "date", "items": [{ "date", "start", "sport", "title", "status", "planned_min", "actual_min", "ratio" }] }], "weeks": [...], "summary": { "done", "partial", "missed", "extra", "planned_min", "done_min" } }`.
+- **Statuses:** `done` (logged time ≥ **70%** of `planned_min`), `partial` (some time but under 70%), `missed` (still `planned` or `skipped`), `extra` (unplanned `done` activity). `skipped` missed rows include `"marked": "skipped"`.
+- A still-`planned` row can match an unplanned `done` row the same day and sport (e.g. a Garmin sync row with no plan) and be judged from its `actual.min`. `moved` rows are ignored.
+
+## Plan (replace upcoming planned sessions)
+
+```json
+{ "action": "plan", "from": "2027-01-12", "reason": "Short deload after illness", "sessions": [ { "date": "2027-01-12", "start": "18:30", "sport": "climb", "planned_min": 75, "title": "…", "workout": { ... } } ] }
+```
+
+- Same Bearer key. **`from`**: first date to change (must be **today or later**, Asia/Jerusalem). **`reason`**: 3–500 characters, logged in `updates` with `mode: "plan"`.
+- In one transaction: deletes stored sessions with `date >= from` and `status = "planned"`, then inserts your list (same keys and columns as `write`). **Done / skipped / moved history is never removed.**
+- Every item: `date >= from`, `status` `planned` (or omit it), numeric `planned_min`, passes normal session validation. At most **100** items; `sessions: []` clears planned work from `from` onward.
+- If any item’s `date + start + sport` matches a **kept** row (anything not deleted), the request fails with `invalid` and nothing is written.
+- Answer: `{ "ok": true, "mode": "plan", "from", "reason", "sessions": <items sent>, "removed": <planned rows deleted>, "stored_sessions", "stored_daily" }`.
+
 ## Responses
 
 The HTTP status says how it went, and the body always has `ok`.
@@ -63,7 +87,7 @@ The HTTP status says how it went, and the body always has `ok`.
 |---|---|---|
 | 401 | `unauthorized` | wrong or missing key |
 | 400 | `invalid` | schema problem (or a bad delete request); `details` lists up to 40. Nothing was written |
-| 400 | `bad_json`, `bad_action`, `bad_mode` | malformed request; `action` must be `read`, `write`, `delete` or `ping` |
+| 400 | `bad_json`, `bad_action`, `bad_mode` | malformed request; `action` must be `read`, `write`, `delete`, `adherence`, `plan` or `ping` |
 | 405 | `bad_method` | not a POST |
 | 413 | `too_large` | body over 5 MB |
 | 500 | `server_error` | unexpected failure; retry once, then tell the athlete |
