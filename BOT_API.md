@@ -71,7 +71,7 @@ Content-Type: application/json
 ```
 
 - Same Bearer key. **`from`**: first date to change (must be **today or later**, Asia/Jerusalem). **`reason`**: 3–500 characters, logged in `updates` with `mode: "plan"`.
-- In one transaction: deletes stored sessions with `date >= from` and `status = "planned"`, then inserts your list (same keys and columns as `write`). **Done / skipped / moved history is never removed.**
+- In one transaction: deletes stored sessions with `date >= from` and `status` exactly `"planned"`, then inserts your list (same keys and columns as `write`). **Done / skipped / moved history, and rows with no `status`, are never removed or replaced.**
 - Every item: `date >= from`, `status` `planned` (or omit it), numeric `planned_min`, passes normal session validation. At most **100** items; `sessions: []` clears planned work from `from` onward.
 - If any item’s `date + start + sport` matches a **kept** row (anything not deleted), the request fails with `invalid` and nothing is written.
 - Answer: `{ "ok": true, "mode": "plan", "from", "reason", "sessions": <items sent>, "removed": <planned rows deleted>, "stored_sessions", "stored_daily" }`.
