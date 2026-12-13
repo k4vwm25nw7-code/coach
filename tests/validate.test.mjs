@@ -169,6 +169,9 @@ test('validateAdherence checks since', () => {
   has(validateAdherence({ action: 'adherence', since: '2027-02-30' }, t).errors, 'since');
   has(validateAdherence({ action: 'adherence', since: '2024-01-01' }, t).errors, 'at most');
   has(validateAdherence({ action: 'adherence', extra: 1 }, t).errors, 'extra');
+  const bad = validateAdherence(null, t);
+  assert.ok(Array.isArray(bad.errors) && bad.errors.length);
+  assert.equal(bad.since, '2026-12-13');
 });
 
 test('validatePlan accepts a good plan request', () => {
@@ -191,6 +194,10 @@ test('validatePlan rejects bad from, reason and sessions', () => {
   has(validatePlan({ action: 'plan', from: '2027-01-12', reason: 'valid reason', sessions: [{ date: '2027-01-12', sport: 'run', status: 'done', planned_min: 40 }] }, t).errors, 'status');
   has(validatePlan({ action: 'plan', from: '2027-01-12', reason: 'valid reason', sessions: [{ date: '2027-01-12', sport: 'run', planned_min: '40' }] }, t).errors, 'planned_min');
   has(validatePlan({ action: 'plan', from: '2027-01-12', reason: 'valid reason', sessions: Array(MAX_PLAN + 1).fill({ date: '2027-01-12', sport: 'run', planned_min: 40 }) }, t).errors, 'at most');
+  has(validatePlan({ action: 'plan', from: '2027-01-12', reason: 'valid reason' }, t).errors, 'sessions');
+  has(validatePlan({ action: 'plan', from: '2027-01-12', reason: 'valid reason', sessions: null }, t).errors, 'sessions');
+  has(validatePlan({ action: 'plan', from: '2027-01-12', reason: 'valid reason', sessions: {} }, t).errors, 'sessions');
+  assert.deepEqual(validatePlan({ action: 'plan', from: '2027-01-12', reason: 'clear plan', sessions: [] }, t).errors, []);
 });
 
 test('planCollisions detects kept sessions', () => {

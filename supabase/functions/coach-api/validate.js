@@ -156,7 +156,8 @@ const addDays = (s, n) => {
 // {action:"adherence", since?} — since defaults to today-28; at most ADHERENCE_MAX_DAYS back.
 export function validateAdherence(b, today) {
   const E = [];
-  if (!isObj(b)) return ['Body must be a JSON object.'];
+  const defSince = addDays(today, -28);
+  if (!isObj(b)) return { errors: ['Body must be a JSON object.'], since: defSince };
   Object.keys(b).filter(k => !['action', 'since', 'key'].includes(k)).forEach(k => E.push(`${k}: not allowed in adherence.`));
   let since = b.since;
   if (since == null || since === '') since = addDays(today, -28);
@@ -191,9 +192,14 @@ export function validatePlan(b, today) {
   else if (isDate(today) && b.from < today) E.push('from: must be today or later (Asia/Jerusalem).');
   const reason = typeof b.reason === 'string' ? b.reason : '';
   if (reason.length < PLAN_REASON_MIN || reason.length > PLAN_REASON_MAX) E.push(`reason: ${PLAN_REASON_MIN}–${PLAN_REASON_MAX} characters required.`);
-  const sessions = arr(b.sessions);
-  if (sessions.length > MAX_PLAN) E.push(`sessions: at most ${MAX_PLAN} items.`);
-  sessions.forEach((s, i) => E.push(...validatePlanSession(s, i, b.from)));
+  let sessions = [];
+  if (!Object.prototype.hasOwnProperty.call(b, 'sessions') || b.sessions === null || !Array.isArray(b.sessions)) {
+    E.push('sessions: array required.');
+  } else {
+    sessions = b.sessions;
+    if (sessions.length > MAX_PLAN) E.push(`sessions: at most ${MAX_PLAN} items.`);
+    sessions.forEach((s, i) => E.push(...validatePlanSession(s, i, b.from)));
+  }
   return { errors: E, from: b.from, reason, sessions };
 }
 

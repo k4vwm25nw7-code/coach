@@ -54,7 +54,7 @@ begin
          public.coach_num(s.v #> '{actual,avg_hr}'),
          public.coach_num(s.v #> '{actual,avg_power}'),
          public.coach_num(s.v #> '{actual,load}'),
-         s.v
+         case when coalesce(s.v ->> 'status', '') = '' then s.v || '{"status":"planned"}'::jsonb else s.v end
     from jsonb_array_elements(v_in_s) with ordinality as s(v, n)
    cross join lateral (
          select (s.v ->> 'date')::date as d, coalesce(s.v ->> 'start', '') as st, coalesce(s.v ->> 'sport', '') as sp

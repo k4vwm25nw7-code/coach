@@ -568,12 +568,13 @@ function weekGlance() {
 let ADH_META = null;
 function adherCache() {
   if (ADH_META || typeof Adherence === 'undefined' || !D) return ADH_META;
-  const t = Adherence.jerusalemToday(), since = ymd(addD(pd(t), -7));
-  const r = Adherence.adherence(D.sessions, t, { since });
+  const t = Adherence.jerusalemToday(), since7 = ymd(addD(pd(t), -7));
+  const full = Adherence.adherence(D.sessions, t);
+  const week = Adherence.adherence(D.sessions, t, { since: since7 });
   const map = new Map();
-  for (const d of r.days) for (const it of d.items) map.set(`${it.date}\t${it.start}\t${it.sport}`, it);
-  const judged = r.summary.done + r.summary.partial + r.summary.missed;
-  ADH_META = { map, summary: r.summary, show: judged > 0 || r.summary.planned_min > 0 };
+  for (const d of full.days) for (const it of d.items) map.set(`${it.date}\t${it.start}\t${it.sport}`, it);
+  const judged = week.summary.done + week.summary.partial + week.summary.missed;
+  ADH_META = { map, summary: week.summary, show: judged > 0 || week.summary.planned_min > 0 };
   return ADH_META;
 }
 function adherBadge(date, start, sport) {
@@ -597,7 +598,7 @@ function adherCard() {
 function latestPlanReason() {
   const u = UPD.find(x => x.mode === 'plan');
   const reason = u?.summary?.reason;
-  return typeof reason === 'string' && reason.trim() ? `<p class="sub plan-reason">${esc(reason.trim())}</p>` : '';
+  return typeof reason === 'string' && reason.trim() ? `<p class="sub plan-reason">${esc('Plan updated: ' + reason.trim())}</p>` : '';
 }
 
 function planRows(ss, w, link) {
@@ -2351,7 +2352,7 @@ document.querySelectorAll('nav.tabs a').forEach(a => a.addEventListener('click',
 // ---------- app updates ----------
 // GitHub lets phones keep old files for 10 minutes. On open and when coming back to the front,
 // check version.txt; if a newer version is out, refetch the page past the cache and reload once.
-const APP_V = '202612131719';
+const APP_V = '202612131722';
 async function checkUpdate() {
   if (!/^https?:/.test(location.protocol) || recovering || linkErr) return; // a reload would lose the recovery link
   try {
