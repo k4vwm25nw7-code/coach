@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { validate, validateDelete, sameKey, keyOk, bearerKey, MAX_DELETE } from '../supabase/functions/coach-api/validate.js';
+import { validate, validateDelete, validateAdherence, validatePlan, planCollisions, sameKey, keyOk, bearerKey, MAX_DELETE, MAX_PLAN } from '../supabase/functions/coach-api/validate.js';
 
 const example = () => JSON.parse(readFileSync(new URL('../DATA_EXAMPLE.json', import.meta.url), 'utf8'));
 const has = (errs, text) => assert.ok(errs.some(e => e.includes(text)), `expected "${text}" in ${JSON.stringify(errs)}`);
@@ -160,6 +160,47 @@ test('bearerKey reads the Authorization header', () => {
   assert.equal(bearerKey('Basic abc'), '');
   assert.equal(bearerKey('Bearer'), '');
   assert.equal(bearerKey(null), '');
+});
+
+test('validateAdherence checks since', () => {
+  const t = '2027-01-10';
+  assert.deepEqual(validateAdherence({ action: 'adherence' }, t).errors, []);
+  assert.equal(validateAdherence({ action: 'adherence' }, t).since, '2026-12-13');
+  has(validateAdherence({ action: 'adherence', since: '2027-02-30' }, t).errors, 'since');
+  has(validateAdherence({ action: 'adherence', since: '2024-01-01' }, t).errors, 'at most');
+  has(validateAdherence({ action: 'adherence', extra: 1 }, t).errors, 'extra');
+});
+
+test('validatePlan accepts a good plan request', () => {
+  const t = '2027-01-10';
+  const body = {
+    action: 'plan', from: '2027-01-12', reason: 'Deload week tweak',
+    sessions: [{ date: '2027-01-12', start: '18:30', sport: 'climb', planned_min: 90, title: 'Climb' }],
+  };
+  const v = validatePlan(body, t);
+  assert.deepEqual(v.errors, []);
+  assert.equal(v.from, '2027-01-12');
+});
+
+test('validatePlan rejects bad from, reason and sessions', () => {
+  const t = '2027-01-10';
+  has(validatePlan({ action: 'plan', from: '2027-01-09', reason: 'ok', sessions: [] }, t).errors, 'from');
+  has(validatePlan({ action: 'plan', from: '2027-01-12', reason: 'no', sessions: [] }, t).errors, 'reason');
+  has(validatePlan({ action: 'plan', from: '2027-01-12', reason: 'x'.repeat(501), sessions: [] }, t).errors, 'reason');
+  has(validatePlan({ action: 'plan', from: '2027-01-12', reason: 'valid reason', sessions: [{ date: '2027-01-11', sport: 'run', planned_min: 40 }] }, t).errors, 'sessions[0].date');
+  has(validatePlan({ action: 'plan', from: '2027-01-12', reason: 'valid reason', sessions: [{ date: '2027-01-12', sport: 'run', status: 'done', planned_min: 40 }] }, t).errors, 'status');
+  has(validatePlan({ action: 'plan', from: '2027-01-12', reason: 'valid reason', sessions: [{ date: '2027-01-12', sport: 'run', planned_min: '40' }] }, t).errors, 'planned_min');
+  has(validatePlan({ action: 'plan', from: '2027-01-12', reason: 'valid reason', sessions: Array(MAX_PLAN + 1).fill({ date: '2027-01-12', sport: 'run', planned_min: 40 }) }, t).errors, 'at most');
+});
+
+test('planCollisions detects kept sessions', () => {
+  const stored = [
+    { date: '2027-01-08', start: '07:00', sport: 'run', status: 'done', planned_min: 40 },
+    { date: '2027-01-12', start: '18:30', sport: 'climb', status: 'planned', planned_min: 90 },
+  ];
+  const items = [{ date: '2027-01-08', start: '07:00', sport: 'run', planned_min: 40 }];
+  has(planCollisions(stored, '2027-01-12', items), 'collides');
+  assert.deepEqual(planCollisions(stored, '2027-01-12', [{ date: '2027-01-12', start: '19:00', sport: 'climb', planned_min: 60 }]), []);
 });
 
 test('sessions[].garmin_id: a positive whole number, or left out / null', () => {

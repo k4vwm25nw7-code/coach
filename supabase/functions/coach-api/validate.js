@@ -7,6 +7,10 @@ export const FLAGS = ['green', 'yellow', 'red'];
 export const MAX_BODY = 5 * 1024 * 1024;
 export const MAX_ITEM = 45000; // characters of JSON in one session or daily item
 export const MAX_DELETE = 100; // items per array in one delete request
+export const MAX_PLAN = 100;
+export const PLAN_REASON_MAX = 500;
+export const PLAN_REASON_MIN = 3;
+export const ADHERENCE_MAX_DAYS = 120;
 
 const arr = v => Array.isArray(v) ? v : [];
 const isNum = v => typeof v === 'number' && isFinite(v);
@@ -136,4 +140,76 @@ export function keyOk(given, keys) {
 export function bearerKey(header) {
   const m = /^Bearer\s+(\S+)\s*$/i.exec(header || '');
   return m ? m[1] : '';
+}
+
+const dayUtc = s => {
+  if (!isDate(s)) return null;
+  const [y, m, d] = s.split('-').map(Number);
+  return Date.UTC(y, m - 1, d);
+};
+const addDays = (s, n) => {
+  const t = dayUtc(s); if (t == null) return null;
+  const d = new Date(t + n * 864e5);
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
+};
+
+// {action:"adherence", since?} — since defaults to today-28; at most ADHERENCE_MAX_DAYS back.
+export function validateAdherence(b, today) {
+  const E = [];
+  if (!isObj(b)) return ['Body must be a JSON object.'];
+  Object.keys(b).filter(k => !['action', 'since', 'key'].includes(k)).forEach(k => E.push(`${k}: not allowed in adherence.`));
+  let since = b.since;
+  if (since == null || since === '') since = addDays(today, -28);
+  else if (!isDate(since)) E.push('since: YYYY-MM-DD required.');
+  if (isDate(today) && isDate(since)) {
+    const span = Math.round((dayUtc(today) - dayUtc(since)) / 864e5);
+    if (span < 0) E.push('since: must be on or before today.');
+    else if (span > ADHERENCE_MAX_DAYS) E.push(`since: at most ${ADHERENCE_MAX_DAYS} days before today.`);
+  }
+  return { errors: E, since };
+}
+
+function validatePlanSession(s, i, from) {
+  const E = [];
+  const p = `sessions[${i}]`;
+  if (!isObj(s)) return [`${p}: not an object.`];
+  const errs = validate({ sessions: [s] }, 'merge');
+  errs.forEach(e => { if (e.startsWith('sessions[0]')) E.push(e.replace('sessions[0]', p)); else if (!e.includes('daily') && !e.includes('plan')) E.push(e); });
+  const st = s.status == null || s.status === '' ? 'planned' : s.status;
+  if (st !== 'planned') E.push(`${p}.status: must be "planned".`);
+  if (!isNum(s.planned_min)) E.push(`${p}.planned_min: number required.`);
+  if (isDate(from) && isDate(s.date) && s.date < from) E.push(`${p}.date: must be on or after from.`);
+  return E;
+}
+
+// {action:"plan", from, reason, sessions[]}
+export function validatePlan(b, today) {
+  const E = [];
+  if (!isObj(b)) return { errors: ['Body must be a JSON object.'], from: null, reason: null, sessions: [] };
+  Object.keys(b).filter(k => !['action', 'from', 'reason', 'sessions', 'key'].includes(k)).forEach(k => E.push(`${k}: not allowed in plan.`));
+  if (!isDate(b.from)) E.push('from: YYYY-MM-DD required.');
+  else if (isDate(today) && b.from < today) E.push('from: must be today or later (Asia/Jerusalem).');
+  const reason = typeof b.reason === 'string' ? b.reason : '';
+  if (reason.length < PLAN_REASON_MIN || reason.length > PLAN_REASON_MAX) E.push(`reason: ${PLAN_REASON_MIN}–${PLAN_REASON_MAX} characters required.`);
+  const sessions = arr(b.sessions);
+  if (sessions.length > MAX_PLAN) E.push(`sessions: at most ${MAX_PLAN} items.`);
+  sessions.forEach((s, i) => E.push(...validatePlanSession(s, i, b.from)));
+  return { errors: E, from: b.from, reason, sessions };
+}
+
+// Kept sessions (not removed by plan) that collide with new items.
+export function planCollisions(stored, from, sessions) {
+  const E = [];
+  const kept = new Set();
+  for (const s of arr(stored)) {
+    if (!s || !isDate(s.date)) continue;
+    const st = s.status || 'planned';
+    if (s.date < from || st !== 'planned') kept.add(`${s.date}\t${s.start || ''}\t${s.sport || ''}`);
+  }
+  arr(sessions).forEach((s, i) => {
+    if (!isObj(s) || !isDate(s.date)) return;
+    const k = `${s.date}\t${s.start || ''}\t${s.sport || ''}`;
+    if (kept.has(k)) E.push(`sessions[${i}]: collides with an existing session on ${s.date} ${s.start || ''} ${s.sport || ''}.`);
+  });
+  return E;
 }

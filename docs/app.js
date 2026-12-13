@@ -496,7 +496,7 @@ function scrToday() {
   <h2>${sess.length > 1 ? 'Today’s training' : 'Today’s workout'}</h2>
   ${sess.length ? sess.map(s => sesCard(s)).join('') : '<div class="empty">Rest day. Recover well.</div>'}
   ${next ? `<h2>Up next <span class="h2s">${esc(dayWord(next.date))}</span></h2><div class="nx">${sesCard(next, 'compact')}</div>` : ''}
-  ${weekGlance()}`;
+  ${latestPlanReason()}${adherCard()}${weekGlance()}`;
 }
 // ---------- body weight (daily[].weight_kg) and the mass-gain target (plan.nutrition) ----------
 const weights = () => D.daily.filter(x => isNum(x.weight_kg) && x.date <= today()).map(x => ({ date: x.date, v: x.weight_kg }));
@@ -564,6 +564,42 @@ function weekGlance() {
   </div>`;
 }
 // Sessions done / planned per slot (sessions[].slot) or, without one, per sport.
+// ---------- plan adherence (past planned sessions) ----------
+let ADH_META = null;
+function adherCache() {
+  if (ADH_META || typeof Adherence === 'undefined' || !D) return ADH_META;
+  const t = Adherence.jerusalemToday(), since = ymd(addD(pd(t), -7));
+  const r = Adherence.adherence(D.sessions, t, { since });
+  const map = new Map();
+  for (const d of r.days) for (const it of d.items) map.set(`${it.date}\t${it.start}\t${it.sport}`, it);
+  const judged = r.summary.done + r.summary.partial + r.summary.missed;
+  ADH_META = { map, summary: r.summary, show: judged > 0 || r.summary.planned_min > 0 };
+  return ADH_META;
+}
+function adherBadge(date, start, sport) {
+  const t = typeof Adherence !== 'undefined' ? Adherence.jerusalemToday() : today();
+  if (!date || date >= t) return '';
+  const c = adherCache(); if (!c) return '';
+  const it = c.map.get(`${date}\t${start || ''}\t${sport || ''}`);
+  if (!it) return '';
+  if (it.status === 'missed') return '<span class="pill adh ad-m">Missed</span>';
+  if (it.status === 'partial') return `<span class="pill adh ad-p">Partial ${Math.round((it.ratio || 0) * 100)}%</span>`;
+  if (it.status === 'extra') return '<span class="pill adh ad-x">Extra</span>';
+  return '';
+}
+function adherCard() {
+  const c = adherCache(); if (!c || !c.show) return '';
+  const s = c.summary;
+  return `<div class="card adher"><div class="k">Last 7 days</div>
+    <p class="adh-line">Done ${esc(s.done)} · Partial ${esc(s.partial)} · Missed ${esc(s.missed)} · Extra ${esc(s.extra)}</p>
+    <p class="sub" style="margin:6px 0 0">${esc(hrs(s.done_min) ?? '—')} done of ${esc(hrs(s.planned_min) ?? '—')} planned</p></div>`;
+}
+function latestPlanReason() {
+  const u = UPD.find(x => x.mode === 'plan');
+  const reason = u?.summary?.reason;
+  return typeof reason === 'string' && reason.trim() ? `<p class="sub plan-reason">${esc(reason.trim())}</p>` : '';
+}
+
 function planRows(ss, w, link) {
   const ord = r => SPORTS.includes(r.sport) ? SPORTS.indexOf(r.sport) : SPORTS.length;
   const rows = Calc.weekPlanVsDone(ss, w?.slot_minutes).sort((x, y) => ord(x) - ord(y) || x.key.localeCompare(y.key));
@@ -584,6 +620,7 @@ function scrWeek() {
   return `<div class="wnav"><button data-wk="${n - 1}" ${n <= 1 ? 'disabled' : ''} aria-label="Previous week">‹</button>
     <div class="mid"><b>Week ${n}${isDeload(w) ? ' <span class="pill dl">Deload</span>' : ''}</b><span class="sub">${a ? esc(fd(a, { day: 'numeric', month: 'short' })) + ' – ' + esc(fd(b, { day: 'numeric', month: 'short' })) : ''}${ph ? ' · ' + esc(ph.name) : ''}</span></div>
     <button data-wk="${n + 1}" ${n >= maxW ? 'disabled' : ''} aria-label="Next week">›</button></div>
+  ${latestPlanReason()}${adherCard()}
   ${n !== cur ? `<p style="text-align:center;margin:0 0 8px"><button class="btn ghost" data-wk="${cur}">Back to this week</button></p>` : ''}
   ${(() => { const ref = tgt || totP || 0, pct = ref ? Math.round(totD / ref * 100) : null; return `<div class="card" style="margin:10px 0"${ddA('wk:' + n)}>
     <div class="k">Done this week</div>
@@ -596,7 +633,7 @@ function scrWeek() {
   </div>
   <h2>Days</h2>
   ${days.map(dd => { const ds = ss.filter(s => s.date === dd), d = pd(dd); return `<div class="day${dd === t ? ' today' : ''}"><div class="dl lk"${ddA('day:' + dd)}>${d.getDate()}<small>${d.toLocaleDateString('en-GB', { weekday: 'short' })}</small></div>
-    <div>${ds.length ? ds.map(s => `<div class="mini lk"${ddA('s:' + sesId(s))}><span class="dot" style="background:${sc(s.sport)}"></span><span class="tt">${esc(s.title ? (SPORT_ICON[s.sport] ? SPORT_ICON[s.sport] + ' ' : '') + s.title : SPORT_NAME[s.sport] || 'Session')}${isQ(s) ? ' <span class="pill q">Quality</span>' : ''}</span><span class="mm">${hm(s.status === 'done' && isNum(s.actual?.min) ? s.actual.min : s.planned_min) ?? ''}</span><span class="pill s-${STATUS.includes(s.status) ? s.status : 'planned'}">${esc(s.status || 'planned')}</span></div>`).join('') : '<span class="nd">Rest</span>'}</div></div>`; }).join('')}`;
+    <div>${ds.length ? ds.map(s => `<div class="mini lk"${ddA('s:' + sesId(s))}><span class="dot" style="background:${sc(s.sport)}"></span><span class="tt">${esc(s.title ? (SPORT_ICON[s.sport] ? SPORT_ICON[s.sport] + ' ' : '') + s.title : SPORT_NAME[s.sport] || 'Session')}${isQ(s) ? ' <span class="pill q">Quality</span>' : ''}</span><span class="mm">${hm(s.status === 'done' && isNum(s.actual?.min) ? s.actual.min : s.planned_min) ?? ''}</span>${adherBadge(dd, s.start, s.sport)}<span class="pill s-${STATUS.includes(s.status) ? s.status : 'planned'}">${esc(s.status || 'planned')}</span></div>`).join('') : '<span class="nd">Rest</span>'}</div></div>`; }).join('')}`;
 }
 
 // ---------- goals (plan.goals) and the nutrition plan (plan.nutrition) ----------
@@ -651,7 +688,7 @@ function weekRow(w, cur, mxH) {
     const [a, b] = weekRange(w.week), ss = a ? sesIn(a, b) : [];
     const sm = w.slot_minutes || {};
     x = `<div class="wkx">${Object.keys(sm).length ? `<div class="lg" style="margin-bottom:10px">${Object.keys(sm).map(k => `<span><i style="background:${sc(SPORTS.includes(k) ? k : slotSport(k))}"></i>${esc(spName(k))} ${hm(sm[k]) ?? '—'}</span>`).join('')}</div>` : ''}
-      ${ss.length ? ss.map(s => `<div class="mini lk"${ddA('s:' + sesId(s))}><span class="dot" style="background:${sc(s.sport)}"></span><span class="mm">${esc(fd(s.date, { weekday: 'short' }))}</span><span class="tt">${esc(s.title || '')}${isQ(s) ? ' <span class="pill q">Quality</span>' : ''}</span><span class="mm">${hm(s.planned_min) ?? ''}</span><span class="pill s-${STATUS.includes(s.status) ? s.status : 'planned'}">${esc(s.status || 'planned')}</span></div>`).join('') : '<span class="nd">Sessions not planned yet. The coach plans them closer to the week.</span>'}
+      ${ss.length ? ss.map(s => `<div class="mini lk"${ddA('s:' + sesId(s))}><span class="dot" style="background:${sc(s.sport)}"></span><span class="mm">${esc(fd(s.date, { weekday: 'short' }))}</span><span class="tt">${esc(s.title || '')}${isQ(s) ? ' <span class="pill q">Quality</span>' : ''}</span><span class="mm">${hm(s.planned_min) ?? ''}</span>${adherBadge(s.date, s.start, s.sport)}<span class="pill s-${STATUS.includes(s.status) ? s.status : 'planned'}">${esc(s.status || 'planned')}</span></div>`).join('') : '<span class="nd">Sessions not planned yet. The coach plans them closer to the week.</span>'}
       <p style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn ghost" data-goweek="${w.week}">Open in week view</button><button class="btn ghost"${ddA('wk:' + w.week)}>Week details ›</button></p></div>`;
   }
   const hrsW = wkHours(w);
@@ -2031,6 +2068,7 @@ const ROUTES = { food: scrFood, today: scrToday, week: scrWeek, plan: scrPlan, t
 function route() { const h = location.hash.slice(1); return ROUTES[h] ? h : 'today'; }
 function render() {
   if (!D || SRC === 'login' || SRC === 'recovery') return; // the sign-in and set-password screens stay up until they are done or "Back to sample data"
+  ADH_META = null;
   ROs.forEach(r => r.disconnect()); ROs.length = 0; charts.length = 0;
   header();
   const r = route();
@@ -2227,7 +2265,7 @@ async function apiLoad1(quiet) {
     if (upd.error) throw upd.error;
     if (gen !== loadGen) return;
     lastLoad = Date.now();
-    UPD = upd.data.map(u => ({ received_at: u.at, mode: u.mode, sessions: u.summary?.sessions, daily: u.summary?.daily }));
+    UPD = upd.data.map(u => ({ received_at: u.at, mode: u.mode, sessions: u.summary?.sessions, daily: u.summary?.daily, summary: u.summary }));
     if (!meta.data) return useSample('Signed in, but your coach has not written anything yet, so this is sample data.');
     const data = { ...meta.data.data, sessions: ses.map(r => r.item), daily: day.map(r => r.item) };
     const txt = JSON.stringify(data), same = SRC === 'api' && txt === localStorage.getItem(CK);
@@ -2313,7 +2351,7 @@ document.querySelectorAll('nav.tabs a').forEach(a => a.addEventListener('click',
 // ---------- app updates ----------
 // GitHub lets phones keep old files for 10 minutes. On open and when coming back to the front,
 // check version.txt; if a newer version is out, refetch the page past the cache and reload once.
-const APP_V = '202612121434';
+const APP_V = '202612131719';
 async function checkUpdate() {
   if (!/^https?:/.test(location.protocol) || recovering || linkErr) return; // a reload would lose the recovery link
   try {
