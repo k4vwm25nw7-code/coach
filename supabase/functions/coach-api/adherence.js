@@ -39,12 +39,17 @@
     if (pmin == null) return { status: 'done', planned_min: null, actual_min: amin, ratio: null };
     if (amin == null) return { status: 'done', planned_min: pmin, actual_min: null, ratio: null };
     const ratio = pmin > 0 ? amin / pmin : null;
+    if (s.sport === 'climb') return { status: 'done', planned_min: pmin, actual_min: amin, ratio };
     if (ratio != null && ratio >= DONE_RATIO) return { status: 'done', planned_min: pmin, actual_min: amin, ratio };
     if (ratio != null && ratio > 0) return { status: 'partial', planned_min: pmin, actual_min: amin, ratio };
     return { status: 'partial', planned_min: pmin, actual_min: amin, ratio: ratio ?? 0 };
   }
 
-  function judgeByActual(pmin, amin) {
+  function judgeByActual(pmin, amin, sport) {
+    if (sport === 'climb') {
+      const ratio = pmin != null && pmin > 0 && amin != null ? amin / pmin : null;
+      return { status: 'done', planned_min: pmin, actual_min: amin, ratio };
+    }
     if (pmin == null || pmin <= 0) return { status: 'done', planned_min: null, actual_min: amin, ratio: null };
     if (amin == null) return { status: 'missed', planned_min: pmin, actual_min: null, ratio: null };
     const ratio = amin / pmin;
@@ -111,7 +116,7 @@
       if (candidates.length) {
         const u = candidates[0];
         paired.add(key(u));
-        items.push(rowOut(s, judgeByActual(pmin, isNum(u.actual?.min) ? u.actual.min : null)));
+        items.push(rowOut(s, judgeByActual(pmin, isNum(u.actual?.min) ? u.actual.min : null, s.sport)));
         paired.add(key(s));
         continue;
       }

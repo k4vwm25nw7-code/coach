@@ -61,7 +61,7 @@ Content-Type: application/json
 - Same Bearer key as `read`. `since` is optional: defaults to **today − 28** (Asia/Jerusalem), and may not be more than **120 days** before today.
 - Only **past** calendar days are judged (`date` &lt; today). Today and future sessions are ignored until the day ends.
 - Answer: `{ "ok": true, "today": "…", "since": "…", "days": [{ "date", "items": [{ "date", "start", "sport", "title", "status", "planned_min", "actual_min", "ratio" }] }], "weeks": [...], "summary": { "done", "partial", "missed", "extra", "planned_min", "done_min" } }`.
-- **Statuses:** `done` (logged time ≥ **70%** of `planned_min`), `partial` (some time but under 70%), `missed` (still `planned` or `skipped`), `extra` (unplanned `done` activity). `skipped` missed rows include `"marked": "skipped"`.
+- **Statuses:** `done` (**climb:** any logged climbing activity for that plan, whatever the duration; **other sports:** logged time ≥ **70%** of `planned_min`), `partial` (non-climb: some time but under 70%), `missed` (still `planned` or `skipped`), `extra` (unplanned `done` activity). `skipped` missed rows include `"marked": "skipped"`.
 - A still-`planned` row can match an unplanned `done` row the same day and sport (e.g. a Garmin sync row with no plan) and be judged from its `actual.min`. `moved` rows are ignored.
 
 ## Plan (replace upcoming planned sessions)

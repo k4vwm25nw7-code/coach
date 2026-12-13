@@ -27,7 +27,7 @@ const find = (days, date, start, sport) => {
   return d && d.items.find(i => i.start === start && i.sport === sport);
 };
 
-test('planned climb 120 min with 57.3 actual → partial', () => {
+test('planned climb 120 min with 57.3 actual → done', () => {
   const today = '2027-01-10';
   const sessions = [{
     date: '2027-01-09', start: '18:30', sport: 'climb', status: 'done', planned_min: 120,
@@ -35,8 +35,35 @@ test('planned climb 120 min with 57.3 actual → partial', () => {
   }];
   const r = adherence(sessions, today);
   const it = find(r.days, '2027-01-09', '18:30', 'climb');
-  assert.equal(it.status, 'partial');
+  assert.equal(it.status, 'done');
   assert.ok(it.ratio > 0 && it.ratio < DONE_RATIO);
+});
+
+test('planned climb paired with unplanned done climb → done', () => {
+  const today = '2027-01-10';
+  const sessions = [
+    { date: '2027-01-09', start: '18:30', sport: 'climb', status: 'planned', planned_min: 120 },
+    { date: '2027-01-09', start: '19:00', sport: 'climb', status: 'done', actual: { min: 30 } },
+  ];
+  const it = find(adherence(sessions, today).days, '2027-01-09', '18:30', 'climb');
+  assert.equal(it.status, 'done');
+  assert.equal(it.actual_min, 30);
+});
+
+test('planned climb done with no actual.min → done', () => {
+  const today = '2027-01-10';
+  const sessions = [{ date: '2027-01-09', start: '18:30', sport: 'climb', status: 'done', planned_min: 120 }];
+  const it = find(adherence(sessions, today).days, '2027-01-09', '18:30', 'climb');
+  assert.equal(it.status, 'done');
+});
+
+test('planned run 25 min with 10 actual → partial', () => {
+  const today = '2027-01-10';
+  const sessions = [{
+    date: '2027-01-09', start: '07:00', sport: 'run', status: 'done', planned_min: 25, actual: { min: 10 },
+  }];
+  const it = find(adherence(sessions, today).days, '2027-01-09', '07:00', 'run');
+  assert.equal(it.status, 'partial');
 });
 
 test('past planned calisthenics never done → missed', () => {
